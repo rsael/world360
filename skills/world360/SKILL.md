@@ -115,21 +115,24 @@ For 3D VR stereo relief, normal-mapped relighting, or 3D engine displacement:
    python3 <SKILL_DIR>/scripts/fill_360.py --in out/2k.webp --depth out/depth.png --out out/fill.webp
    ```
 
-### Step 5 — Export Skybox Cubemap, Radiance `.hdr` HDRI, Emissive Glow & Web Viewer
+### Step 5 — Export Skybox Cubemap, Radiance `.hdr` HDRI, Emissive Glow & Split-Map Viewer
 
 ```bash
-# Skybox cubemap (6 faces) + Radiance .hdr HDRI + standalone browser viewer
-python3 <SKILL_DIR>/scripts/export_formats.py \
-  --in out/8k.webp \
-  --skybox-dir out/skybox --face-size 2048 --face-fmt webp \
-  --hdr out/env.hdr --hdr-width 4096 --peak 16.0 \
-  --viewer out/viewer.html
-
 # Emissive glow mask for Dusk/Evening (isolates lit windows/lamps, masked off sky)
 python3 <SKILL_DIR>/scripts/export_formats.py \
   --in out/evening-8k.webp --day out/8k.webp --life out/life.png \
   --glow-out out/evening-glow.png
+
+# Skybox cubemap (6 faces) + Radiance .hdr HDRI + interactive 360° split-map browser viewer
+python3 <SKILL_DIR>/scripts/export_formats.py \
+  --in out/8k.webp \
+  --skybox-dir out/skybox --face-size 2048 --face-fmt webp \
+  --hdr out/env.hdr --hdr-width 4096 --peak 16.0 \
+  --viewer out/viewer.html \
+  --viewer-maps "Day=out/8k.webp,Evening=out/evening-8k.webp,Depth=out/depth-gray.png,Normals=out/normal.png,Glow=out/evening-glow.png"
 ```
+
+The generated `viewer.html` supports **Single Map**, a draggable **2-Way Split Curtain** (`Day | Evening`, `Day | Normals`, etc.), and an **All Maps** multi-band split view across the live 360° orbit viewport.
 
 ## Output Pack Summary
 

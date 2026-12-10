@@ -95,7 +95,7 @@ async function runOpenRouter(args, ref) {
     body: JSON.stringify({
       model,
       modalities: ['image', 'text'],
-      image_config: { image_size: args.size, aspect_ratio: '2:1' },
+      image_config: { image_size: args.size },
       messages: [{ role: 'user', content }],
     }),
   });
@@ -128,7 +128,7 @@ async function runGemini(args, ref) {
       contents: [{ parts }],
       generationConfig: {
         responseModalities: ['IMAGE', 'TEXT'],
-        imageConfig: { imageSize: args.size, aspectRatio: '2:1' },
+        imageConfig: { imageSize: args.size },
       },
     }),
   });
