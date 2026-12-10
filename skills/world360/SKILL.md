@@ -1,0 +1,148 @@
+---
+name: world360
+description: Turn any prompt or 360° photo into a production-ready 8K (8192x4096) VR/3D world pack — seamless equirectangular panoramas, pixel-locked Time-of-Day relighting, calibrated 3D stereo depth maps (16-bit RG + 16-bit grayscale), 360° surface normal maps, far-only parallax fill maps, emissive glow maps, 6-face skybox cubemaps, and Radiance .hdr HDRIs.
+---
+
+# `world360` — 8K 360° VR, Skybox, Normal, Depth & HDRI Pipeline
+
+Generate, clean, relight, and export complete **8K (`8192×4096`) seamless 360° equirectangular environment packs** for VR headsets (Quest 3, Vision Pro, PCVR), WebXR / Three.js, Blender, Unity, Unreal Engine, and Godot.
+
+## How to Run This Skill (Agent Execution Guide)
+
+1. **Resolve `<SKILL_DIR>`:** All scripts and assets live alongside this `SKILL.md` (`scripts/`, `assets/`, `references/`). Run commands referencing that directory.
+2. **Check Python dependencies once:**
+   ```bash
+   python3 -c "import numpy, PIL" || pip install numpy pillow
+   # Only needed if generating 3D depth & normal maps:
+   python3 -c "import onnxruntime" || pip install onnxruntime
+   ```
+3. **Choose the user's image backend (NEVER lock to one provider):**
+   - **Existing 360° image:** If the user supplies a 360° panorama (camera photo, Blender render, etc.), skip Step 1 and run Steps 2–5 directly.
+   - **Agent's built-in or MCP image tool:** If your runtime already has an image generation/editing tool (or MCP server), you can use it directly — pass `assets/blank21.png` as reference for 2:1 aspect ratio, then pass its output to `scripts/seam_level.py` and the rest of the pipeline.
+   - **API via `scripts/generate.mjs`:** Auto-detects whichever key is set in the environment — `OPENROUTER_API_KEY`, `GEMINI_API_KEY` / `GOOGLE_API_KEY`, or `OPENAI_API_KEY` — and accepts `--provider`, `--model`, and `--base-url` overrides for any model or OpenAI-compatible proxy. If no key and no built-in image tool are available, ask the user which provider/key or local image they want to use.
+
+---
+
+## Pipeline
+
+### Step 1 — Generate the Native-8K Day Master
+
+Pass `assets/blank21.png` (`512×256`) as `--ref` to lock an exact **2:1 equirectangular** aspect ratio. On native-8K models (e.g. Gemini Nano Banana 3 / Gemini 3 Pro Image at `--size 8K`), this outputs up to `11520×5760`, which super-samples down cleanly to tack-sharp `8192×4096`.
+
+```bash
+node <SKILL_DIR>/scripts/generate.mjs \
+  --ref <SKILL_DIR>/assets/blank21.png \
+  --size 8K \
+  --out work/day-raw.png \
+  --prompt "Ultra-sharp photorealistic 8K 360-degree equirectangular panorama photographed from eye height (1.6m) ... True seamless 360-degree equirectangular projection (exact 2:1 aspect ratio, left edge seamlessly wraps to right edge, perfectly level horizon at exact vertical center, true architectural verticals, shot on medium-format camera, tack sharp)."
+```
+
+Read `references/prompting-guide.md` before drafting prompts — in particular, **frame positively** (avoid "no bars / no furniture" negative nouns, which models often hallucinate).
+
+### Step 2 — Seam-Level, Super-Sample & Visually Inspect
+
+Always run `seam_level.py` with `--diag-dir` and **visually inspect all three diagnostic images** before proceeding:
+
+```bash
+python3 <SKILL_DIR>/scripts/seam_level.py \
+  --in work/day-raw.png \
+  --out-8k out/8k.webp \
+  --out-2k out/2k.webp \
+  --out-png work/day-8k.png \
+  --diag-dir work/diag
+```
+
+Inspect `work/diag/`:
+1. `diag-overview.jpg` — Level horizon at exact vertical center? Hero view at `u = 0.5`? Any unwanted bars, shadows, or reflections?
+2. `diag-1to1.jpg` — Crisp 1:1 native detail with straight verticals?
+3. `diag-seam.jpg` — Seamless 360° wrap (`seam diff < 0.5`)?
+
+**If something needs cleanup** (e.g. window bars, floor shadows, unwanted clutter): do **not** blur it out with traditional CV inpainting. Run one targeted native-8K edit pass with `work/day-8k.png` as `--ref` (`generate.mjs` automatically converts >18 MB PNGs to crisp 8K JPEG so uploads never hit HTTP 413), then re-run `seam_level.py` and re-inspect.
+
+### Step 3 — Pixel-Locked Relighting (Optional: Morning, Dusk, Evening, Weather)
+
+Use the clean, seam-leveled `work/day-8k.png` as `--ref` so every building, wall, tree, and horizon pixel aligns **1:1** across lighting states:
+
+```bash
+for tod in morning dusk evening; do
+  node <SKILL_DIR>/scripts/generate.mjs \
+    --ref work/day-8k.png \
+    --size 8K \
+    --out work/${tod}-raw.png \
+    --prompt "Relight this exact 360-degree equirectangular 8K photograph to <TIME_OR_MOOD>, keeping EVERY architectural element, prop, and landscape feature in the EXACT same pixel position. Only change lighting, sky, and realistic interior/emissive illumination. Maintain ultra-sharp 8K photographic clarity and seamless 360-degree wrap."
+
+  python3 <SKILL_DIR>/scripts/seam_level.py \
+    --in work/${tod}-raw.png \
+    --out-8k out/${tod}-8k.webp \
+    --out-2k out/${tod}-2k.webp
+done
+```
+
+If a relit pass is softer than Day, transfer crisp 8K surface micro-detail safely (auto-protecting sky and newly glowing night lights):
+
+```bash
+python3 <SKILL_DIR>/scripts/sharpen_tod.py \
+  --day out/8k.webp --tod out/dusk-8k.webp \
+  --out out/dusk-8k.webp --out-2k out/dusk-2k.webp \
+  --life out/life.png --strength 0.85
+```
+
+### Step 4 — Semantic Mask, 3D Stereo Depth, Surface Normals & Parallax Fill
+
+For 3D VR stereo relief, normal-mapped relighting, or 3D engine displacement:
+
+1. **(Recommended for windowed interiors or sky masks)** Generate a fast 2K flat semantic mask:
+   ```bash
+   node <SKILL_DIR>/scripts/generate.mjs \
+     --ref work/day-8k.png --size 2K --out work/seg-raw.png \
+     --prompt "Create an exact pixel-aligned flat semantic segmentation mask of this 360-degree equirectangular panorama using ONLY three pure solid flat RGB colors with sharp crisp boundaries and zero shading: PURE RED (#FF0000) for all outdoor sky; PURE BLUE (#0000FF) for all distant outdoor views through windows (skyline, mountains, water); PURE BLACK (#000000) for everything inside the room/foreground."
+   ```
+2. **Generate calibrated 3D metric depth + 16-bit grayscale depth + 360° surface normals + sky mask:**
+   ```bash
+   # Add --lock-exterior for windowed interiors; use --normal-space tangent (default) or world
+   python3 <SKILL_DIR>/scripts/depth_360.py \
+     --in work/day-8k.png \
+     --out out/depth.png \
+     --gray-out out/depth-gray.png \
+     --normal-out out/normal.png --normal-space tangent \
+     --seg work/seg-raw.png --lock-exterior \
+     --life-out out/life.png --eye 1.6 \
+     --cache work/depth-raw.npy --diag work/diag-depth.png
+   ```
+   **Inspect `work/diag-depth.png` and `out/normal.png`!** See `references/depth-pitfalls.md` for fixing doorway depth cliffs (`--smooth-box x0,y0,x1,y1`) or angled building facades (`--plane-box x0,y0,x1,y1`).
+3. **Generate far-only parallax fill maps** (prevents foreground smear when leaning sideways in VR):
+   ```bash
+   python3 <SKILL_DIR>/scripts/fill_360.py --in out/2k.webp --depth out/depth.png --out out/fill.webp
+   ```
+
+### Step 5 — Export Skybox Cubemap, Radiance `.hdr` HDRI, Emissive Glow & Web Viewer
+
+```bash
+# Skybox cubemap (6 faces) + Radiance .hdr HDRI + standalone browser viewer
+python3 <SKILL_DIR>/scripts/export_formats.py \
+  --in out/8k.webp \
+  --skybox-dir out/skybox --face-size 2048 --face-fmt webp \
+  --hdr out/env.hdr --hdr-width 4096 --peak 16.0 \
+  --viewer out/viewer.html
+
+# Emissive glow mask for Dusk/Evening (isolates lit windows/lamps, masked off sky)
+python3 <SKILL_DIR>/scripts/export_formats.py \
+  --in out/evening-8k.webp --day out/8k.webp --life out/life.png \
+  --glow-out out/evening-glow.png
+```
+
+## Output Pack Summary
+
+| File | Resolution / Format | Use |
+|---|---|---|
+| `8k.webp` / `2k.webp` | `8192×4096` / `2048×1024` sRGB | Seamless 360° equirectangular hero & instant-boot preview |
+| `{morning,dusk,evening}-8k.webp` | `8192×4096` sRGB | Pixel-locked Time-of-Day / mood relights |
+| `depth.png` | `1024×512` 16-bit RG inverse-depth | WebXR / VR stereo relief (`r = 1 / ((R*256+G)/45874.5)`) |
+| `depth-gray.png` | `1024×512` 16-bit grayscale | Blender Displace, Unity, Unreal, ComfyUI |
+| `normal.png` | `1024×512` RGB normal map | Tangent-space or world-space 360° surface normals |
+| `fill.webp` | `2048×1024` far-only pull-push | Watertight VR head-lean occlusion fill (zero smear) |
+| `life.png` | `1024×512` RGB mask | Animated sky/cloud mask (`R` channel strictly above horizon) |
+| `evening-glow.png` | `2048×1024` RGB emissive | Night windows/lamps emission & bloom map |
+| `skybox/{px,nx,py,ny,pz,nz}.webp` | `2048×2048` × 6 | Three.js `CubeTextureLoader`, Unity, Unreal, Godot |
+| `env.hdr` | `4096×2048` 32-bit RGBE `.hdr` | Blender, Three.js `RGBELoader`, Unity/Unreal IBL lighting |
+| `viewer.html` | Single-file HTML | Instant drag-to-orbit browser preview |

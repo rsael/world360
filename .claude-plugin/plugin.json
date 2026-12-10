@@ -1,0 +1,10 @@
+{
+  "name": "world360",
+  "description": "Turn any prompt or 360° photo into an 8K (8192x4096) VR/3D world pack — seamless equirectangular, Time-of-Day relighting, 3D stereo depth, surface normals, parallax fill, emissive glow, skybox cubemap, and Radiance .hdr HDRI.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Ryan Sael"
+  },
+  "repository": "https://github.com/rsael/world360",
+  "license": "MIT"
+}

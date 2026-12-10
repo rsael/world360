@@ -1,0 +1,13 @@
+{
+  "name": "world360",
+  "owner": {
+    "name": "Ryan Sael"
+  },
+  "plugins": [
+    {
+      "name": "world360",
+      "source": "./",
+      "description": "Turn any prompt or 360° photo into a production-ready 8K VR/3D world pack (equirect, relighting, depth, normals, fill, glow, skybox, .hdr HDRI)."
+    }
+  ]
+}
