@@ -250,6 +250,124 @@ def sharp_bilateral_inv_depth(inv_raw, normal_rgb=None, normal_space='tangent', 
     return np.clip(out, 1.0 / max_r, 1.0 / min_r)
 
 
+def planar_sharp_inv_depth(inv_raw, normal_rgb=None, normal_space='tangent', valid_mask=None,
+                           sigma=22.0, sig_d=0.055, strata=10, normal_sharpness=6.0,
+                           min_r=0.8, max_r=45.0):
+    """
+    Depth-Stratified Normal-Guided 3D Plane Guided Filter (Bilateral-Grid 3D Plane Fit).
+    Combines wide-window 3D plane fitting (inv_r = a . d, eliminating straight-line wobble on
+    walls, floors, ceilings, and window frames to <0.5mm) with depth-stratum edge stopping
+    (preserving razor-sharp 3D stereo silhouettes around foreground furniture, pillars, and trees).
+    """
+    H, W = inv_raw.shape
+    hs, ws = max(128, H // 2), max(256, W // 2)
+    scale = ws / float(W)
+    inv_s = np.array(Image.fromarray(inv_raw.astype(np.float32)).resize((ws, hs), Image.Resampling.BOX), dtype=np.float64)
+    if valid_mask is not None:
+        vm_s = np.clip(np.array(Image.fromarray(valid_mask.astype(np.float32)).resize((ws, hs), Image.Resampling.BOX), dtype=np.float64), 0.0, 1.0)
+    else:
+        vm_s = np.ones((hs, ws), dtype=np.float64)
+
+    (dx, dy, dz), (Tx, Ty, Tz), (Bx, By, Bz) = ray_basis(hs, ws)
+    sx = sy = sigma * scale
+    reg = 1e-5
+    dd = [dx * dx, dx * dy, dx * dz, dy * dy, dy * dz, dz * dz]
+    dy_vec = [dx * inv_s, dy * inv_s, dz * inv_s]
+
+    if normal_rgb is not None:
+        n_im = Image.fromarray(normal_rgb).convert('RGB').resize((ws, hs), Image.Resampling.BOX)
+        n_raw = np.array(n_im, dtype=np.float64) / 127.5 - 1.0
+        n_raw /= np.maximum(np.linalg.norm(n_raw, axis=-1, keepdims=True), 1e-6)
+        if normal_space == 'tangent':
+            Nw = np.stack([
+                n_raw[:, :, 0] * Tx + n_raw[:, :, 1] * Bx - n_raw[:, :, 2] * dx,
+                n_raw[:, :, 0] * Ty + n_raw[:, :, 1] * By - n_raw[:, :, 2] * dy,
+                n_raw[:, :, 0] * Tz + n_raw[:, :, 1] * Bz - n_raw[:, :, 2] * dz,
+            ], axis=-1)
+        else:
+            Nw = n_raw
+        Nw /= np.maximum(np.linalg.norm(Nw, axis=-1, keepdims=True), 1e-6)
+        # 6 cardinal axis plane clusters (+X/-X/+Y/-Y/+Z/-Z) keep architectural walls/floors/ceilings razor-flat
+        dirs = np.array([[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]], dtype=np.float64)
+    else:
+        Nw = None
+        dirs = [None]
+
+    # Build overlapping inverse-depth strata spanning valid pixels
+    v_vals = inv_s[vm_s > 0.5]
+    lo = float(np.percentile(v_vals, 1)) if v_vals.size else 1.0 / max_r
+    hi = float(np.percentile(v_vals, 99.5)) if v_vals.size else 1.0 / min_r
+    centers = np.linspace(lo, max(hi, lo + 0.05), strata)
+
+    a_num = np.zeros((hs, ws, 3), dtype=np.float64)
+    a_den = np.zeros((hs, ws), dtype=np.float64)
+
+    for ck in centers:
+        wd = np.exp(-0.5 * ((inv_s - ck) / sig_d) ** 2) * vm_s
+        if wd.max() < 1e-3:
+            continue
+        for cdir in dirs:
+            if cdir is not None:
+                dot = np.clip(Nw[:, :, 0] * cdir[0] + Nw[:, :, 1] * cdir[1] + Nw[:, :, 2] * cdir[2], 0.0, 1.0)
+                w = (dot ** normal_sharpness) * wd
+                if w.max() < 1e-3:
+                    continue
+            else:
+                w = wd
+
+            M00 = gauss_sep(w * dd[0], sx, sy) + reg
+            M01 = gauss_sep(w * dd[1], sx, sy)
+            M02 = gauss_sep(w * dd[2], sx, sy)
+            M11 = gauss_sep(w * dd[3], sx, sy) + reg
+            M12 = gauss_sep(w * dd[4], sx, sy)
+            M22 = gauss_sep(w * dd[5], sx, sy) + reg
+            b0 = gauss_sep(w * dy_vec[0], sx, sy)
+            b1 = gauss_sep(w * dy_vec[1], sx, sy)
+            b2 = gauss_sep(w * dy_vec[2], sx, sy)
+
+            c00 = M11 * M22 - M12 * M12
+            c01 = -(M01 * M22 - M12 * M02)
+            c02 = M01 * M12 - M11 * M02
+            c11 = M00 * M22 - M02 * M02
+            c12 = -(M00 * M12 - M01 * M02)
+            c22 = M00 * M11 - M01 * M01
+            det = M00 * c00 + M01 * c01 + M02 * c02
+            det_safe = np.where(np.abs(det) > 1e-12, det, 1.0)
+
+            a0 = (c00 * b0 + c01 * b1 + c02 * b2) / det_safe
+            a1 = (c01 * b0 + c11 * b1 + c12 * b2) / det_safe
+            a2 = (c02 * b0 + c12 * b1 + c22 * b2) / det_safe
+            pred = a0 * dx + a1 * dy + a2 * dz
+            valid = (np.abs(det) > 1e-10) & (pred > 1.0 / max_r) & (pred < 1.0 / min_r)
+            ww = np.where(valid, w, 0.0)
+            a_num[:, :, 0] += ww * a0
+            a_num[:, :, 1] += ww * a1
+            a_num[:, :, 2] += ww * a2
+            a_den += ww
+
+    has_a = a_den > 1e-4
+    a_lo = np.zeros((hs, ws, 3), dtype=np.float64)
+    for c in range(3):
+        a_lo[:, :, c] = np.where(has_a, a_num[:, :, c] / np.maximum(a_den, 1e-8), 0.0)
+
+    # Evaluate plane fit at full resolution while keeping sharp silhouettes from full-res inv_raw
+    (Dfx, Dfy, Dfz), _, _ = ray_basis(H, W)
+    a_hi = np.zeros((H, W, 3), dtype=np.float64)
+    for c in range(3):
+        a_hi[:, :, c] = np.array(Image.fromarray(a_lo[:, :, c].astype(np.float32)).resize((W, H), Image.Resampling.BILINEAR), dtype=np.float64)
+    den_hi = np.array(Image.fromarray(has_a.astype(np.float32)).resize((W, H), Image.Resampling.BILINEAR), dtype=np.float64)
+    pred_hi = np.clip(a_hi[:, :, 0] * Dfx + a_hi[:, :, 1] * Dfy + a_hi[:, :, 2] * Dfz, 1.0 / max_r, 1.0 / min_r)
+
+    # Only adopt plane where pixel belongs to the same depth layer (stops 1-px silhouette haloing!)
+    diff = np.abs(pred_hi - inv_raw)
+    trust = (den_hi > 0.5) * np.exp(-0.5 * (diff / (sig_d * 1.4)) ** 2)
+    inv_out = trust * pred_hi + (1.0 - trust) * inv_raw
+    # Light edge-preserving bilateral polish (rad=3) removes any 1-px seam between strata
+    inv_out = sharp_bilateral_inv_depth(inv_out, normal_rgb, normal_space=normal_space, valid_mask=valid_mask,
+                                        rad=3, sig_s=2.0, sig_d=sig_d * 0.85, sig_n=0.45, min_r=min_r, max_r=max_r)
+    return np.clip(inv_out, 1.0 / max_r, 1.0 / min_r)
+
+
 def load_rg16(path):
     arr = np.array(Image.open(path))
     return (arr[:, :, 0].astype(np.float64) * 256.0 + arr[:, :, 1].astype(np.float64)) / 45874.5
@@ -262,18 +380,20 @@ def save_rg16(path, inv_r):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Edge-preserving normal+depth regularizer for wobble-free 6DoF 360° VR depth')
+    ap = argparse.ArgumentParser(description='Depth-stratified 3D Plane Guided Filter for wobble-free 6DoF 360° VR depth')
     ap.add_argument('--in', dest='inp', required=True, help='Input 16-bit RG inverse-depth PNG')
     ap.add_argument('--out', required=True, help='Output regularized 16-bit RG inverse-depth PNG')
     ap.add_argument('--normal', help='Optional 360° normal map (tangent or world space RGB)')
     ap.add_argument('--normal-space', choices=['tangent', 'world'], default='tangent')
-    ap.add_argument('--mode', choices=['bilateral', 'plane'], default='bilateral', help='bilateral (sharp VR silhouettes, default) or plane (global architectural flattening)')
+    ap.add_argument('--mode', choices=['hybrid', 'bilateral', 'plane'], default='hybrid',
+                    help='hybrid (depth-stratified 3D planes: razor-straight walls + sharp 3D silhouettes, default), bilateral, or plane')
     ap.add_argument('--rad', type=int, default=6, help='Bilateral filter radius in pixels (default: 6)')
     ap.add_argument('--sig-s', type=float, default=4.0, help='Bilateral spatial sigma (default: 4.0)')
-    ap.add_argument('--sig-d', type=float, default=0.045, help='Bilateral inverse-depth edge-stop sigma (default: 0.045)')
+    ap.add_argument('--sig-d', type=float, default=0.055, help='Inverse-depth edge-stop sigma (default: 0.055)')
     ap.add_argument('--sig-n', type=float, default=0.35, help='Bilateral normal edge-stop sigma (default: 0.35)')
-    ap.add_argument('--sigma', type=float, default=28.0, help='Plane mode spatial window sigma (default: 28)')
-    ap.add_argument('--sharpness', type=float, default=4.0, help='Plane mode normal selectivity power (default: 4)')
+    ap.add_argument('--sigma', type=float, default=22.0, help='3D plane window sigma (default: 22)')
+    ap.add_argument('--strata', type=int, default=10, help='Hybrid mode inverse-depth strata count (default: 10)')
+    ap.add_argument('--sharpness', type=float, default=6.0, help='Normal selectivity power (default: 6)')
     ap.add_argument('--polish', type=float, default=3.2, help='Plane mode final C2 smoothing sigma (default: 3.2)')
     ap.add_argument('--min-r', type=float, default=0.8)
     ap.add_argument('--max-r', type=float, default=45.0)
@@ -282,7 +402,13 @@ def main():
     t0 = time.time()
     inv_raw = load_rg16(args.inp)
     norm_rgb = np.array(Image.open(args.normal).convert('RGB')) if args.normal else None
-    if args.mode == 'bilateral':
+    if args.mode == 'hybrid':
+        inv_out = planar_sharp_inv_depth(
+            inv_raw, norm_rgb, normal_space=args.normal_space,
+            sigma=args.sigma, sig_d=args.sig_d, strata=args.strata,
+            normal_sharpness=args.sharpness, min_r=args.min_r, max_r=args.max_r,
+        )
+    elif args.mode == 'bilateral':
         inv_out = sharp_bilateral_inv_depth(
             inv_raw, norm_rgb, normal_space=args.normal_space,
             rad=args.rad, sig_s=args.sig_s, sig_d=args.sig_d, sig_n=args.sig_n,

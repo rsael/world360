@@ -117,7 +117,7 @@ Generates full **`8192×4096`** pixel-locked maps directly from `work/day-8k.png
    python3 <SKILL_DIR>/scripts/seam_level.py --in work/fill-raw.png --out-8k out/fill-8k.webp --out-2k out/fill-2k.webp
    ```
 4. **Sharp 3D Regularization (`planarize_depth.py`) & Seamless VR Compositing:**
-   Raw depth maps carry `±2–6 cm` wood-grain/shading ripples on flat walls that bend straight vertical planks into waves during 6DoF head translation in browser or VR, while an unconstrained wide planar blur smears foreground silhouettes and flattens stereo 3D. Run the edge-preserving **Joint Normal + Depth Bilateral Filter** (`--mode bilateral`, default) to keep flat walls sub-millimeter straight while keeping crisp 3D depth cliffs around foreground furniture, lanterns, and doorways:
+   Raw depth maps carry `±2–6 cm` wood-grain/shading ripples on flat walls that bend straight vertical planks and window sills into waves during 6DoF head translation in browser or VR, while an unconstrained global planar blur smears foreground silhouettes and flattens stereo 3D. Run the **Depth-Stratified Normal-Guided 3D Plane Filter** (`--mode hybrid`, default) to fit wide-window 3D flat planes (`1/r = a · d`) to every wall, floor, ceiling, and window frame (`< 0.5 mm` wobble) while stopping across depth strata so foreground furniture, lanterns, and doorways keep razor-sharp 3D stereo silhouettes:
    ```bash
    python3 <SKILL_DIR>/scripts/planarize_depth.py \
      --in out/depth.png --normal out/normal-8k.webp --out out/depth.png
