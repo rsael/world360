@@ -1,8 +1,11 @@
 # world360
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Live 8K 6DoF Demo](https://img.shields.io/badge/Live_Demo-sael.net%2Fworld360-0b66c3)](https://sael.net/world360)
 
 Turn any prompt — or any existing 360° photo — into a production-ready **8K (`8192×4096`) 6DoF VR & 3D environment pack** from any AI coding agent (`/world360`).
+
+**[Try the live 8K 6DoF interactive demo → sael.net/world360](https://sael.net/world360)**
 
 ![world360 example — Day 360°, Evening Aurora relight, calibrated 3D depth, and 360° surface normals](examples/nordic-fjord-cabin/showcase.jpg)
 
@@ -24,7 +27,8 @@ Built for **VR headsets** (Quest 3, Vision Pro, PCVR), **WebXR / Three.js**, **B
 
 ## Try the Included Example & Split Viewer
 
-This repo includes a complete sample pack in [`examples/nordic-fjord-cabin/`](examples/nordic-fjord-cabin/) (`Day`, `Evening`, `Depth`, `Normals`, `Glow`, `Fill`) plus a zero-build interactive 360° split-map viewer:
+- **Online (full 8K + 6DoF):** [https://sael.net/world360](https://sael.net/world360)
+- **Locally from this repo:** [`examples/nordic-fjord-cabin/`](examples/nordic-fjord-cabin/) includes the complete sample pack (`Day`, `Evening`, `Depth`, `Normals`, `Glow`, `Fill`) plus a zero-build Three.js interactive 360° split-map viewer:
 
 ```bash
 git clone https://github.com/rsael/world360.git
