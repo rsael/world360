@@ -116,13 +116,15 @@ Generates full **`8192×4096`** pixel-locked maps directly from `work/day-8k.png
      --prompt "Create an exact pixel-aligned 8K 360-degree equirectangular outdoor background continuation (occlusion fill plate) by completely erasing the entire foreground room/cabin interior and seamlessly extending the outdoor landscape outward in every direction. Keep every outdoor element currently visible through the window in the EXACT same pixel positions and lighting, naturally continuing sky, terrain, and foliage behind where the walls stood. Ultra-sharp native 8K photography, seamless 360-degree wrap."
    python3 <SKILL_DIR>/scripts/seam_level.py --in work/fill-raw.png --out-8k out/fill-8k.webp --out-2k out/fill-2k.webp
    ```
-4. **Wobble-Free 6DoF Planar Regularization (`planarize_depth.py`) & Seamless Window Compositing:**
-   Raw depth maps carry `±2–6 cm` wood-grain/shading ripples on flat walls that bend straight vertical planks into waves during 6DoF head translation in browser or VR. Run the normal-guided **3D Plane Guided Filter** (`1/r = a · d`) on the 16-bit RG mesh depth to flatten architectural walls, floors, and window jambs to sub-millimeter planarity while preserving sharp 90° corners:
+4. **Sharp 3D Regularization (`planarize_depth.py`) & Seamless VR Compositing:**
+   Raw depth maps carry `±2–6 cm` wood-grain/shading ripples on flat walls that bend straight vertical planks into waves during 6DoF head translation in browser or VR, while an unconstrained wide planar blur smears foreground silhouettes and flattens stereo 3D. Run the edge-preserving **Joint Normal + Depth Bilateral Filter** (`--mode bilateral`, default) to keep flat walls sub-millimeter straight while keeping crisp 3D depth cliffs around foreground furniture, lanterns, and doorways:
    ```bash
    python3 <SKILL_DIR>/scripts/planarize_depth.py \
      --in out/depth.png --normal out/normal-8k.webp --out out/depth.png
    ```
-   For windowed 2-layer 6DoF scenes, render the back exterior layer **100% from `fill-8k.webp`** (instead of blending `day-8k` into `fill-8k` at the glass edge) and cut out the front interior shell analytically with `fwidth()` antialiasing — this removes both sawtooth triangles AND any glass-reflection seam when peeking around the window frame.
+   **VR Shader Rules (critical for WebXR headsets):**
+   - **Never enable mipmaps (`generateMipmaps = false; minFilter = THREE.LinearFilter`)** on equirectangular textures sampled via `fract(atan(...) / 2π)` in the fragment shader — otherwise `dFdx(u) = ±1` along the `u = 0/1` meridian selects the 1×1 mip level and creates a sharp vertical seam in VR.
+   - For windowed 2-layer 6DoF scenes, render the back exterior layer **100% from `fill-8k.webp`** (avoiding glass-reflection seams), cut out the front interior shell analytically with `fwidth()` antialiasing, **inpaint the window hole smoothly at frame depth** in `depth-int.png` (never let it drop to far depth), and keep **`depthWrite: true` on the front shell** so closer furniture properly Z-occludes rear walls in stereo VR.
 
 #### Option B — Free Local Offline Pipeline (ONNX Depth Anything V2 + Pull-Push Fill)
 

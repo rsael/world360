@@ -189,6 +189,67 @@ def planarize_inv_depth(inv_raw, normal_rgb=None, normal_space='tangent', valid_
     return np.clip(inv_out, 1.0 / max_r, 1.0 / min_r)
 
 
+def sharp_bilateral_inv_depth(inv_raw, normal_rgb=None, normal_space='tangent', valid_mask=None,
+                              rad=6, sig_s=4.0, sig_d=0.045, sig_n=0.35, min_r=0.8, max_r=45.0):
+    """
+    Fast separable Joint Normal + Depth Bilateral Filter in inverse-depth (1/r) space.
+    Flattens micro-ripples (+-2-6 cm wood grain / shading jitter) on flat walls and floors
+    while strictly stopping at depth discontinuities (sig_d) and 90-degree corners (sig_n)
+    so foreground furniture, trees, and railings keep razor-sharp 3D stereo silhouettes in VR.
+    """
+    H, W = inv_raw.shape
+    (dx, dy, dz), (Tx, Ty, Tz), (Bx, By, Bz) = ray_basis(H, W)
+    if normal_rgb is not None:
+        n_im = Image.fromarray(normal_rgb).convert('RGB').resize((W, H), Image.Resampling.BOX)
+        nt = np.array(n_im, dtype=np.float64) / 127.5 - 1.0
+        nt /= np.maximum(np.linalg.norm(nt, axis=-1, keepdims=True), 1e-6)
+        if normal_space == 'tangent':
+            Nw = np.stack([
+                nt[:, :, 0] * Tx + nt[:, :, 1] * Bx - nt[:, :, 2] * dx,
+                nt[:, :, 0] * Ty + nt[:, :, 1] * By - nt[:, :, 2] * dy,
+                nt[:, :, 0] * Tz + nt[:, :, 1] * Bz - nt[:, :, 2] * dz,
+            ], axis=-1)
+        else:
+            Nw = nt
+        Nw /= np.maximum(np.linalg.norm(Nw, axis=-1, keepdims=True), 1e-6)
+    else:
+        Nw = None
+
+    vm = np.ones((H, W), dtype=np.float64) if valid_mask is None else valid_mask.astype(np.float64)
+
+    def pass_1d(arr, axis):
+        num = np.zeros((H, W), dtype=np.float64)
+        den = np.zeros((H, W), dtype=np.float64)
+        for o in range(-rad, rad + 1):
+            ws = np.exp(-0.5 * (o / sig_s) ** 2)
+            if axis == 1:
+                a_s = np.roll(arr, o, axis=1)
+                v_s = np.roll(vm, o, axis=1)
+                n_s = np.roll(Nw, o, axis=1) if Nw is not None else None
+            else:
+                if o == 0:
+                    a_s, v_s, n_s = arr, vm, Nw
+                elif o > 0:
+                    a_s = np.concatenate([np.repeat(arr[:1], o, axis=0), arr[:-o]], axis=0)
+                    v_s = np.concatenate([np.repeat(vm[:1], o, axis=0), vm[:-o]], axis=0)
+                    n_s = np.concatenate([np.repeat(Nw[:1], o, axis=0), Nw[:-o]], axis=0) if Nw is not None else None
+                else:
+                    k = -o
+                    a_s = np.concatenate([arr[k:], np.repeat(arr[-1:], k, axis=0)], axis=0)
+                    v_s = np.concatenate([vm[k:], np.repeat(vm[-1:], k, axis=0)], axis=0)
+                    n_s = np.concatenate([Nw[k:], np.repeat(Nw[-1:], k, axis=0)], axis=0) if Nw is not None else None
+            wd = np.exp(-0.5 * ((a_s - arr) / sig_d) ** 2)
+            wn = np.exp(-0.5 * np.sum((n_s - Nw) ** 2, axis=-1) / (sig_n ** 2)) if Nw is not None else 1.0
+            w = ws * wd * wn * v_s
+            num += w * a_s
+            den += w
+        return np.where(den > 1e-6, num / np.maximum(den, 1e-8), arr)
+
+    out = pass_1d(pass_1d(inv_raw, 1), 0)
+    out = pass_1d(pass_1d(out, 1), 0)
+    return np.clip(out, 1.0 / max_r, 1.0 / min_r)
+
+
 def load_rg16(path):
     arr = np.array(Image.open(path))
     return (arr[:, :, 0].astype(np.float64) * 256.0 + arr[:, :, 1].astype(np.float64)) / 45874.5
@@ -201,14 +262,19 @@ def save_rg16(path, inv_r):
 
 
 def main():
-    ap = argparse.ArgumentParser(description='Normal-guided 3D plane regularizer for wobble-free 6DoF 360° depth')
+    ap = argparse.ArgumentParser(description='Edge-preserving normal+depth regularizer for wobble-free 6DoF 360° VR depth')
     ap.add_argument('--in', dest='inp', required=True, help='Input 16-bit RG inverse-depth PNG')
-    ap.add_argument('--out', required=True, help='Output planarized 16-bit RG inverse-depth PNG')
+    ap.add_argument('--out', required=True, help='Output regularized 16-bit RG inverse-depth PNG')
     ap.add_argument('--normal', help='Optional 360° normal map (tangent or world space RGB)')
     ap.add_argument('--normal-space', choices=['tangent', 'world'], default='tangent')
-    ap.add_argument('--sigma', type=float, default=28.0, help='Plane fitting spatial window sigma in pixels (default: 28)')
-    ap.add_argument('--sharpness', type=float, default=4.0, help='Normal orientation selectivity power (default: 4)')
-    ap.add_argument('--polish', type=float, default=3.2, help='Final C2 continuity smoothing sigma (default: 3.2)')
+    ap.add_argument('--mode', choices=['bilateral', 'plane'], default='bilateral', help='bilateral (sharp VR silhouettes, default) or plane (global architectural flattening)')
+    ap.add_argument('--rad', type=int, default=6, help='Bilateral filter radius in pixels (default: 6)')
+    ap.add_argument('--sig-s', type=float, default=4.0, help='Bilateral spatial sigma (default: 4.0)')
+    ap.add_argument('--sig-d', type=float, default=0.045, help='Bilateral inverse-depth edge-stop sigma (default: 0.045)')
+    ap.add_argument('--sig-n', type=float, default=0.35, help='Bilateral normal edge-stop sigma (default: 0.35)')
+    ap.add_argument('--sigma', type=float, default=28.0, help='Plane mode spatial window sigma (default: 28)')
+    ap.add_argument('--sharpness', type=float, default=4.0, help='Plane mode normal selectivity power (default: 4)')
+    ap.add_argument('--polish', type=float, default=3.2, help='Plane mode final C2 smoothing sigma (default: 3.2)')
     ap.add_argument('--min-r', type=float, default=0.8)
     ap.add_argument('--max-r', type=float, default=45.0)
     args = ap.parse_args()
@@ -216,15 +282,22 @@ def main():
     t0 = time.time()
     inv_raw = load_rg16(args.inp)
     norm_rgb = np.array(Image.open(args.normal).convert('RGB')) if args.normal else None
-    inv_out = planarize_inv_depth(
-        inv_raw, norm_rgb, normal_space=args.normal_space,
-        sigma=args.sigma, normal_sharpness=args.sharpness,
-        polish=args.polish, min_r=args.min_r, max_r=args.max_r,
-    )
+    if args.mode == 'bilateral':
+        inv_out = sharp_bilateral_inv_depth(
+            inv_raw, norm_rgb, normal_space=args.normal_space,
+            rad=args.rad, sig_s=args.sig_s, sig_d=args.sig_d, sig_n=args.sig_n,
+            min_r=args.min_r, max_r=args.max_r,
+        )
+    else:
+        inv_out = planarize_inv_depth(
+            inv_raw, norm_rgb, normal_space=args.normal_space,
+            sigma=args.sigma, normal_sharpness=args.sharpness,
+            polish=args.polish, min_r=args.min_r, max_r=args.max_r,
+        )
     save_rg16(args.out, inv_out)
     r0 = 1.0 / np.maximum(inv_raw, 1.0 / args.max_r)
     r1 = 1.0 / np.maximum(inv_out, 1.0 / args.max_r)
-    print(f'wrote {args.out} in {time.time() - t0:.2f}s (median |dr|={np.median(np.abs(r1 - r0)) * 1000:.1f}mm)')
+    print(f'wrote {args.out} ({args.mode}) in {time.time() - t0:.2f}s (median |dr|={np.median(np.abs(r1 - r0)) * 1000:.1f}mm)')
 
 
 if __name__ == '__main__':
