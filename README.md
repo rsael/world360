@@ -40,7 +40,7 @@ Then open `http://localhost:3000/examples/nordic-fjord-cabin/` to orbit 360° an
 
 ## Install the Skill
 
-### Universal Agent Skills CLI (works with Claude Code, Cursor, Codex, Antigravity, Gemini CLI, Windsurf, and more)
+### Universal Agent Skills CLI (works with Claude Code, Grok Build, Codex, Antigravity, Gemini CLI, and more)
 ```bash
 npx skills add rsael/world360
 ```
