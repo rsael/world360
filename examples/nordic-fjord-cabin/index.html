@@ -1,89 +1,383 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>world360 — Nordic Fjord Cabin (Interactive 360° Split Inspector)</title>
+<!doctype html><html lang="en"><head>
+<script>/* house keys: a bare letter belongs to the camera (W A S D Q E C R), and M to sound. Every other letter is Shift+letter: a bare one is dropped, and Shift+letter reaches the page as the plain letter it listens for */
+(()=>{const CAM='wasdqecrm',f=e=>{if(e._houseKey||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;const t=e.target,k=e.key;
+if(!k||k.length!==1||!/[a-z]/i.test(k)||CAM.includes(k.toLowerCase())||t&&(t.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))return;
+if(!e.shiftKey){if(e.type==='keydown')e.stopImmediatePropagation();return;}
+e.stopImmediatePropagation();const n=new KeyboardEvent(e.type,{key:k.toLowerCase(),code:e.code,location:e.location,repeat:e.repeat,bubbles:true,cancelable:true,composed:true});n._houseKey=1;
+if(!(t||window).dispatchEvent(n))e.preventDefault();};addEventListener('keydown',f,true);addEventListener('keyup',f,true);})();</script>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090c12">
+<title>world360 — 8K 6DoF 360° World Pack Demo</title>
+<meta name="description" content="Interactive 8K 6DoF RGB-D 360° world pack demo generated with the open-source world360 agent skill: Day, Evening Aurora relight, 3D stereo depth, surface normals, emissive glow, and parallax fill.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0f1a'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%237fe3ff' stroke-width='2.2'/%3E%3Cellipse cx='16' cy='16' rx='4.2' ry='9' fill='none' stroke='%23ffb454' stroke-width='1.8'/%3E%3C/svg%3E">
 <style>
-  *{box-sizing:border-box;user-select:none;-webkit-user-select:none}
-  html,body{margin:0;height:100%;overflow:hidden;background:#090b10;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#eef3fb}
+  :root{
+    --glass:rgba(12,16,24,.72);--glass-hi:rgba(255,255,255,.11);
+    --ink:#eef3fb;--muted:rgba(230,238,250,.72);--accent:#78c8ff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#090c12;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink)}
   canvas{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
   canvas:active{cursor:grabbing}
-  .top{position:fixed;top:16px;left:16px;pointer-events:none;z-index:5;text-shadow:0 2px 12px rgba(0,0,0,.65)}
-  .top h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.01em}
-  .top p{margin:3px 0 0;font-size:12px;opacity:.75}
-  .bar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:10;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;padding:7px 10px;border-radius:16px;background:rgba(14,18,27,.76);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 10px 30px rgba(0,0,0,.45);max-width:calc(100vw - 24px)}
-  .grp{display:flex;align-items:center;gap:4px}
-  .sep{width:1px;height:18px;background:rgba(255,255,255,.14);margin:0 4px}
-  button,select{appearance:none;border:none;border-radius:10px;padding:6px 11px;font:500 12px/1 system-ui,sans-serif;color:#dbe4f4;background:rgba(255,255,255,.07);cursor:pointer;transition:background .15s,color .15s}
-  button:hover,select:hover{background:rgba(255,255,255,.15)}
-  button.on{background:rgba(116,185,255,.26);color:#fff}
-  select{padding-right:18px}
-  select option{background:#121722;color:#eef3fb}
-  .divider{position:fixed;top:0;bottom:0;width:2px;background:rgba(255,255,255,.82);box-shadow:0 0 12px rgba(0,0,0,.6);z-index:6;cursor:ew-resize;display:none}
-  .divider::before{content:'';position:absolute;top:0;bottom:0;left:-18px;right:-18px}
-  .knob{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:34px;height:34px;border-radius:50%;background:rgba(14,18,27,.86);backdrop-filter:blur(10px);box-shadow:0 4px 16px rgba(0,0,0,.5);display:grid;place-items:center;font-size:13px;color:#fff}
+  .ui-hide .tl,.ui-hide .tr,.ui-hide .bands,.ui-hide .divider,.ui-hide .split-tag{opacity:0!important;pointer-events:none!important}
+  .tl{position:fixed;top:20px;left:22px;z-index:8;max-width:min(390px,calc(100vw - 44px));padding:12px 14px;border-radius:16px;background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 14px 36px rgba(0,0,0,.44);transition:opacity .25s ease}
+  .tl h1{margin:0;font-size:19px;font-weight:600;letter-spacing:-.015em;line-height:1.12}
+  .tl .sub{margin:4px 0 0;font-size:12.5px;color:var(--muted);line-height:1.35}
+  .install{margin-top:9px;display:inline-flex;align-items:center;gap:6px;padding:4px 5px 4px 10px;border-radius:10px;background:rgba(255,255,255,.07)}
+  .install code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:#dfe8f8;letter-spacing:-.01em;user-select:all}
+  .install button,.install a{border:none;border-radius:7px;padding:5px 9px;font:500 11.5px/1 system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:rgba(255,255,255,.10);text-decoration:none;cursor:pointer;transition:background .15s}
+  .install button:hover,.install a:hover{background:rgba(255,255,255,.20)}
+  .install button.copied{background:rgba(94,218,154,.24);color:#c8ffe0}
+
+  .tr{position:fixed;top:20px;right:20px;z-index:9;width:276px;padding:11px 12px;border-radius:16px;background:var(--glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 14px 36px rgba(0,0,0,.44);display:flex;flex-direction:column;gap:9px;transition:opacity .25s ease}
+  .row{display:flex;align-items:center;gap:5px}
+  .row.wrap{flex-wrap:wrap}
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;width:100%}
+  .btn,select{appearance:none;border:none;border-radius:9px;padding:7px 9px;font:500 12px/1 system-ui,-apple-system,Segoe UI,sans-serif;color:rgba(230,238,250,.84);background:rgba(255,255,255,.07);cursor:pointer;transition:background .14s,color .14s;text-align:center}
+  .btn:hover,select:hover{background:rgba(255,255,255,.16);color:#fff}
+  .btn.on{background:rgba(116,198,255,.36);color:#fff;box-shadow:inset 0 0 0 1px rgba(150,218,255,.45)}
+  .btn.sm{padding:6px 8px;font-size:11.5px}
+  .btn.icon{width:28px;height:28px;padding:0;display:grid;place-items:center;flex:none;border-radius:8px}
+  .pickers{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px}
+  .pickers span{font-size:11px;opacity:.45}
+  select{width:100%;text-align:left;padding:7px 10px}
+  select option{background:#101520;color:#eef3fb}
+  .foot{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:2px}
+  .badge{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:rgba(215,226,245,.62)}
+
+  .divider{position:fixed;top:0;bottom:0;width:2px;background:rgba(255,255,255,.86);box-shadow:0 0 14px rgba(0,0,0,.6);z-index:6;cursor:ew-resize;display:none}
+  .divider::before{content:'';position:absolute;top:0;bottom:0;left:-20px;right:-20px}
+  .knob{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:36px;height:36px;border-radius:50%;background:rgba(12,16,24,.84);backdrop-filter:blur(10px);box-shadow:0 4px 18px rgba(0,0,0,.52);display:grid;place-items:center;font-size:13px;color:#fff}
+  .split-tag{position:fixed;top:50%;transform:translateY(-50%);padding:4px 9px;border-radius:99px;background:rgba(12,16,24,.68);backdrop-filter:blur(10px);font-size:11px;font-weight:500;color:rgba(238,243,251,.9);pointer-events:none;z-index:5;display:none}
   .bands{position:fixed;inset:0;pointer-events:none;z-index:4;display:none}
   .band-line{position:absolute;top:0;bottom:0;width:1px;background:rgba(255,255,255,.45)}
-  .band-tag{position:absolute;top:16px;transform:translateX(-50%);padding:4px 9px;border-radius:99px;background:rgba(14,18,27,.72);backdrop-filter:blur(10px);font-size:11px;font-weight:600;letter-spacing:.03em;color:#eef3fb}
+  .band-tag{position:absolute;bottom:22px;transform:translateX(-50%);padding:5px 10px;border-radius:99px;background:rgba(12,16,24,.76);backdrop-filter:blur(12px);font-size:11.5px;font-weight:500;color:#eef3fb}
+
+  .help-bg{position:fixed;inset:0;z-index:30;background:rgba(6,8,14,.55);backdrop-filter:blur(8px);display:none;place-items:center;padding:20px}
+  .help-bg.on{display:grid}
+  .help{width:min(360px,100%);padding:18px 20px;border-radius:18px;background:rgba(14,18,27,.92);box-shadow:0 20px 60px rgba(0,0,0,.6)}
+  .help h2{margin:0 0 10px;font-size:16px;font-weight:600}
+  .help dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:7px 14px;font-size:12.5px;color:var(--muted)}
+  .help dt{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink)}
+  .help dd{margin:0}
+  .help .close{margin-top:14px;width:100%}
+
+  @media (max-width:899px){
+    .tl{top:14px;left:14px;right:14px;max-width:none}
+    .tl h1{font-size:18px}
+    .install code{font-size:10.5px}
+    .tr{top:auto;bottom:14px;left:14px;right:14px;width:auto}
+    .band-tag{bottom:auto;top:116px}
+  }
 </style>
 </head>
 <body>
-<div class="top"><h1>world360 — Nordic Fjord Cabin (Interactive 360° Split Inspector)</h1><p>Drag to orbit 360° · Scroll to zoom</p></div>
-<div class="bands" id="bands"></div>
-<div class="divider" id="divider"><div class="knob">‹ ›</div></div>
-<div class="bar" id="bar">
-  <div class="grp" id="modes">
-    <button data-mode="single">Single</button>
-    <button data-mode="split" class="on">Split</button>
-    <button data-mode="bands">All Maps</button>
-  </div>
-  <div class="sep"></div>
-  <div class="grp" id="singlePills"></div>
-  <div class="grp" id="splitPickers" style="display:none">
-    <select id="selL" title="Left map"></select>
-    <span style="opacity:.5;font-size:12px">|</span>
-    <select id="selR" title="Right map"></select>
+
+<div class="tl">
+  <h1>world360</h1>
+  <p class="sub">8K 6DoF RGB-D 360° world pack · Nordic Fjord Cabin</p>
+  <div class="install">
+    <code>npx skills add rsael/world360</code>
+    <button id="copyBtn" type="button">Copy</button>
+    <a href="https://github.com/rsael/world360" target="_blank" rel="noopener">GitHub ↗</a>
   </div>
 </div>
-<script type="module">
-import * as THREE from 'https://unpkg.com/three@0.170.0/build/three.module.js';
 
-const LAYERS = [{"label": "Day", "url": "day-2k.webp"}, {"label": "Evening", "url": "evening-2k.webp"}, {"label": "Depth", "url": "depth-vis.webp"}, {"label": "Normals", "url": "normal.png"}, {"label": "Glow", "url": "glow.webp"}, {"label": "Fill", "url": "fill.webp"}];
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+<div class="tr">
+  <div class="seg" id="modes">
+    <button class="btn on" data-mode="split" type="button">Split</button>
+    <button class="btn" data-mode="bands" type="button">All Maps</button>
+    <button class="btn" data-mode="single" type="button">Single</button>
+  </div>
+  <div class="pickers" id="splitPickers">
+    <select id="selL" aria-label="Left map"></select>
+    <span>|</span>
+    <select id="selR" aria-label="Right map"></select>
+  </div>
+  <div class="row wrap" id="singlePills" style="display:none"></div>
+  <div class="foot">
+    <div class="row">
+      <button class="btn sm on" id="depthBtn" type="button" title="Toggle 6DoF 3D depth parallax">3D Depth</button>
+      <button class="btn sm" id="vrBtn" type="button" title="Enter 6DoF VR headset mode" style="display:none">VR</button>
+      <button class="btn sm" id="resetBtn" type="button" title="Reset view (R)">Reset</button>
+    </div>
+    <div class="row">
+      <span class="badge" id="resBadge">2K → 8K</span>
+      <button class="btn icon" id="helpBtn" type="button" title="Controls">?</button>
+    </div>
+  </div>
+</div>
+
+<div class="bands" id="bands"></div>
+<div class="divider" id="divider"><div class="knob">‹ ›</div></div>
+<div class="split-tag" id="tagL"></div>
+<div class="split-tag" id="tagR"></div>
+
+<div class="help-bg" id="helpBg">
+  <div class="help">
+    <h2>Controls</h2>
+    <dl>
+      <dt>Drag</dt><dd>Orbit 360° view</dd>
+      <dt>Wheel / Pinch</dt><dd>Zoom field of view</dd>
+      <dt>Move pointer</dt><dd>6DoF 3D depth parallax</dd>
+      <dt>Divider</dt><dd>Drag left or right in Split mode</dd>
+      <dt>W A S D / Arrows</dt><dd>Look around</dd>
+      <dt>R</dt><dd>Reset camera</dd>
+    </dl>
+    <button class="btn close" id="helpClose" type="button">Done</button>
+  </div>
+</div>
+
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.183.2/build/three.module.js"}}</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+const LAYERS = [
+  { id: 'day', label: 'Day', small: 'media/day-2k.webp', hi: 'media/day-8k.webp', fill: 'media/fill.webp', fillHi: 'media/fill-8k.webp', pureBack: true, srgb: true },
+  { id: 'evening', label: 'Evening', small: 'media/evening-2k.webp', hi: 'media/evening-8k.webp', fill: 'media/evening-fill.webp', fillHi: 'media/evening-fill-8k.webp', pureBack: true, srgb: true },
+  { id: 'depth', label: 'Depth', small: 'media/depth-vis.webp', hi: 'media/depth-vis-8k.webp', fill: 'media/depth-vis-fill.webp', srgb: true },
+  { id: 'normal', label: 'Normals', small: 'media/normal-2k.webp', hi: 'media/normal-8k.webp', fill: 'media/normal-fill.webp', srgb: true },
+  { id: 'glow', label: 'Glow', small: 'media/glow.webp', hi: 'media/glow-4k.webp', fill: null, srgb: true },
+  { id: 'fill', label: 'Fill', small: 'media/fill.webp', hi: 'media/fill-8k.webp', fill: null, noCabin: true, srgb: true },
+];
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.max(1, Math.min(window.devicePixelRatio || 1, 2)));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.setScissorTest(true);
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local');
 document.body.appendChild(renderer.domElement);
 
-const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 120);
+const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+const maxTex = renderer.capabilities.maxTextureSize || 4096;
+
+// Build cliff-free 6DoF RGB-D relief sphere from a 16-bit RG inverse-depth map
+function makeFlatSphere() {
+  return new THREE.SphereGeometry(30, 96, 48);
+}
+
+function makeReliefGeometry(img, minR = 1.5, maxR = 45) {
+  const W = img.width, H = img.height;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0);
+  const px = ctx.getImageData(0, 0, W, H).data;
+  const invAt = (x, y) => { const k = (y * W + x) * 4; return (px[k] * 256 + px[k + 1]) / 45874.5; };
+  const els = [];
+  for (let e = 90; e > 42; e -= 2.5) els.push(e);
+  for (let e = 42; e > -60; e -= 0.5) els.push(e);
+  for (let e = -60; e >= -90; e -= 2) els.push(e);
+  const NA = 512, NR = els.length, S1 = NA + 1, N = S1 * NR;
+  const pos = new Float32Array(N * 3);
+  for (let j = 0, k = 0; j < NR; j++) {
+    const el = els[j] * Math.PI / 180, ce = Math.cos(el), se = Math.sin(el);
+    const fy = Math.max(0, Math.min(H - 1, (0.5 - els[j] / 180) * H - 0.5));
+    const y0 = Math.floor(fy), y1 = Math.min(H - 1, y0 + 1), ty = fy - y0;
+    for (let i = 0; i <= NA; i++) {
+      const fx = (i / NA) * W - 0.5, xf = Math.floor(fx), x0 = ((xf % W) + W) % W, x1 = (x0 + 1) % W, tx = fx - xf;
+      const v = (invAt(x0, y0) * (1 - tx) + invAt(x1, y0) * tx) * (1 - ty) + (invAt(x0, y1) * (1 - tx) + invAt(x1, y1) * tx) * ty;
+      const r = Math.max(minR, Math.min(maxR, 1 / Math.max(v, 1 / maxR)));
+      const az = (i / NA) * Math.PI * 2;
+      pos[k++] = Math.sin(az) * ce * r;
+      pos[k++] = se * r;
+      pos[k++] = -Math.cos(az) * ce * r;
+    }
+  }
+  const idx = new Uint32Array(NA * (NR - 1) * 6);
+  for (let j = 0, m = 0; j < NR - 1; j++) for (let i = 0; i < NA; i++) {
+    const a = j * S1 + i, b = a + S1;
+    idx[m++] = a; idx[m++] = b; idx[m++] = a + 1;
+    idx[m++] = a + 1; idx[m++] = b; idx[m++] = b + 1;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  return geo;
+}
+
+const VS = `
+varying vec3 vDir;
+void main() {
+  vDir = position;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+const FS = `
+uniform sampler2D tMap;
+uniform sampler2D tFill;
+uniform float uHasFill;
+uniform float uPureBack;
+uniform float uMode; // 0 = exterior back layer, 1 = interior front shell with analytic cutout, 2 = single sphere / full outdoor plate
+varying vec3 vDir;
+
+// Sub-pixel analytic SDF of the panoramic window glass opening (radians, >0 inside glass, <0 inside cabin wood frame)
+float winSDF(float u, float el) {
+  float az = (u - 0.5) * 6.28318530718;
+  float elT = atan(0.7290223 * cos(az) + 0.01609463 * sin(az) + 0.13283546 + 0.0018428 * cos(2.0 * az));
+  float elB = atan(-1.14755826 * cos(az) - 0.0144411 * sin(az) - 0.21028341 - 0.01523015 * cos(2.0 * az));
+  // Outward +0.0015/+0.0018 rad trim lands cleanly inside the solid gasket so ZERO outdoor pixels stick to the frame
+  float dL = (u - 0.31736) * 6.28318530718 + 0.0015;
+  float dR = (0.68958 - u) * 6.28318530718 + 0.0015;
+  float dT = (elT - el) + 0.0018;
+  float dB = (el - elB) + 0.0015;
+  return min(min(dL, dR), min(dT, dB));
+}
+
+void main() {
+  vec3 d = normalize(vDir);
+  float u = fract(atan(d.x, -d.z) / 6.28318530718);
+  float el = asin(clamp(d.y, -1.0, 1.0));
+  vec2 uv = vec2(u, el / 3.14159265359 + 0.5);
+  float s = winSDF(u, el);
+
+  if (uMode > 1.5) {
+    gl_FragColor = vec4(texture2D(tMap, uv).rgb, 1.0);
+  } else if (uMode > 0.5) {
+    // Front interior cabin shell: razor-sharp fwidth()-antialiased analytic window cutout (ZERO sawtooth triangles!)
+    float aa = max(fwidth(s), 0.00035);
+    float alpha = 1.0 - smoothstep(-aa, aa, s);
+    if (alpha < 0.008) discard;
+    gl_FragColor = vec4(texture2D(tMap, uv).rgb, alpha);
+  } else {
+    // Back exterior 3D world: pure unobstructed 8K outdoor plate eliminates glass-haze cutoff behind frame edges!
+    vec3 c;
+    if (uHasFill > 0.5 && uPureBack > 0.5) {
+      c = texture2D(tFill, uv).rgb;
+    } else {
+      c = texture2D(tMap, uv).rgb;
+      if (uHasFill > 0.5) {
+        float inside = smoothstep(0.001, 0.012, s);
+        c = mix(texture2D(tFill, uv).rgb, c, inside);
+      }
+    }
+    gl_FragColor = vec4(c, 1.0);
+  }
+  #include <colorspace_fragment>
+}`;
+
 const loader = new THREE.TextureLoader();
-const maxAniso = renderer.capabilities.getMaxAnisotropy();
-const sphereGeo = new THREE.SphereGeometry(50, 96, 48);
-sphereGeo.scale(-1, 1, 1);
+const flatGeo = makeFlatSphere();
+let extGeo = null, intGeo = null;
+let useDepth = true;
+let hiLoaded = 0;
+
+function applyDepthMode() {
+  const dual = useDepth && extGeo && intGeo;
+  for (const s of scenes) {
+    if (dual && !s.noCabin) {
+      s.backMesh.geometry = extGeo;
+      s.backMat.uniforms.uMode.value = 0;
+      s.frontMesh.geometry = intGeo;
+      s.frontMesh.visible = true;
+    } else if (dual && s.noCabin) {
+      s.backMesh.geometry = extGeo;
+      s.backMat.uniforms.uMode.value = 2;
+      s.frontMesh.visible = false;
+    } else {
+      s.backMesh.geometry = flatGeo;
+      s.backMat.uniforms.uMode.value = 2;
+      s.frontMesh.visible = false;
+    }
+  }
+}
 
 const scenes = LAYERS.map((L) => {
   const sc = new THREE.Scene();
-  const tex = loader.load(L.url);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAniso;
-  tex.wrapS = THREE.RepeatWrapping;
-  sc.add(new THREE.Mesh(sphereGeo, new THREE.MeshBasicMaterial({ map: tex })));
-  return sc;
+  const makeMat = (modeVal, transparent) => new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    depthTest: true,
+    depthWrite: !transparent,
+    transparent,
+    uniforms: {
+      tMap: { value: null },
+      tFill: { value: null },
+      uHasFill: { value: 0 },
+      uPureBack: { value: L.pureBack ? 1 : 0 },
+      uMode: { value: modeVal },
+    },
+    vertexShader: VS,
+    fragmentShader: FS,
+  });
+  const backMat = makeMat(2, false);
+  const frontMat = makeMat(1, true);
+  const backMesh = new THREE.Mesh(flatGeo, backMat);
+  backMesh.frustumCulled = false; backMesh.renderOrder = 0;
+  const frontMesh = new THREE.Mesh(flatGeo, frontMat);
+  frontMesh.frustumCulled = false; frontMesh.renderOrder = 1; frontMesh.visible = false;
+  sc.add(backMesh); sc.add(frontMesh);
+
+  const setMap = (t) => { backMat.uniforms.tMap.value = frontMat.uniforms.tMap.value = t; };
+  loader.load(L.small, (t) => {
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    t.anisotropy = maxAniso;
+    if (!backMat.uniforms.tMap.value) setMap(t);
+  });
+  const loadHi = (url, onReady) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const t = new THREE.Texture(img);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = THREE.RepeatWrapping;
+      t.generateMipmaps = false;
+      t.minFilter = THREE.LinearFilter;
+      t.needsUpdate = true;
+      onReady(t);
+    };
+    img.src = url;
+  };
+  const needTex = L.hi && L.hi.includes('-8k') ? 8192 : 4096;
+  if (L.hi && maxTex >= needTex) {
+    loadHi(L.hi, (t) => {
+      setMap(t);
+      if (L.id === 'day' || L.id === 'evening') {
+        hiLoaded++;
+        if (hiLoaded >= 2) document.getElementById('resBadge').textContent = '8K · 6DoF';
+      }
+    });
+  }
+  if (L.fill) {
+    loader.load(L.fill, (t) => {
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = THREE.RepeatWrapping;
+      if (!backMat.uniforms.tFill.value) { backMat.uniforms.tFill.value = t; backMat.uniforms.uHasFill.value = 1; }
+    });
+    if (L.fillHi && maxTex >= 8192) {
+      loadHi(L.fillHi, (t) => { backMat.uniforms.tFill.value = t; backMat.uniforms.uHasFill.value = 1; });
+    }
+  }
+  return { sc, backMesh, frontMesh, backMat, frontMat, noCabin: !!L.noCabin };
 });
 
-let mode = LAYERS.length >= 2 ? 'split' : 'single';
-let activeIdx = 0, leftIdx = 0, rightIdx = Math.min(1, LAYERS.length - 1);
-let splitX = 0.5;
-let yaw = Math.PI * 0.5, pitch = 0, drag = false, dragDiv = false, px = 0, py = 0;
+// Load cliff-free dual-layer 16-bit RG depth maps (exterior 3D fjord/trees + interior cabin shell)
+function loadDepth(src, minR, maxR, cb) {
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => { cb(makeReliefGeometry(img, minR, maxR)); applyDepthMode(); };
+  img.src = src;
+}
+loadDepth('media/depth-ext.png', 5.4, 45, (g) => { extGeo = g; });
+loadDepth('media/depth-int.png', 1.4, 4.8, (g) => { intGeo = g; });
+
+// State & UI wiring
+let mode = 'split', activeIdx = 0, leftIdx = 0, rightIdx = 1, splitX = 0.5;
+let yaw = Math.PI - 0.32, pitch = -0.06, fov = 102;
+let tYaw = yaw, tPitch = pitch, tFov = fov;
+camera.fov = fov; camera.updateProjectionMatrix();
+let mx = 0, my = 0, leanX = 0, leanY = 0;
+let drag = false, dragDiv = false, px = 0, py = 0;
+const keys = new Set();
 
 const $ = (s) => document.querySelector(s);
 const singlePills = $('#singlePills'), splitPickers = $('#splitPickers');
 const selL = $('#selL'), selR = $('#selR'), divider = $('#divider'), bands = $('#bands');
+const tagL = $('#tagL'), tagR = $('#tagR'), depthBtn = $('#depthBtn');
 
 LAYERS.forEach((L, i) => {
   const b = document.createElement('button');
-  b.textContent = L.label;
+  b.className = 'btn sm'; b.type = 'button'; b.textContent = L.label;
   b.onclick = () => { activeIdx = i; syncUI(); };
   singlePills.appendChild(b);
   for (const sel of [selL, selR]) {
@@ -92,35 +386,57 @@ LAYERS.forEach((L, i) => {
   }
 });
 selL.value = leftIdx; selR.value = rightIdx;
-selL.onchange = () => { leftIdx = +selL.value; };
-selR.onchange = () => { rightIdx = +selR.value; };
+selL.onchange = () => { leftIdx = +selL.value; syncTags(); };
+selR.onchange = () => { rightIdx = +selR.value; syncTags(); };
 
 document.querySelectorAll('#modes button').forEach((b) => {
-  if (LAYERS.length < 2 && b.dataset.mode !== 'single') b.style.display = 'none';
   b.onclick = () => { mode = b.dataset.mode; syncUI(); };
 });
+
+depthBtn.onclick = () => {
+  useDepth = !useDepth;
+  depthBtn.classList.toggle('on', useDepth);
+  applyDepthMode();
+  document.getElementById('resBadge').textContent = (hiLoaded >= 2 ? '8K' : '2K') + (useDepth ? ' · 6DoF' : ' · 3DoF');
+};
+
+function resetView() { tYaw = Math.PI - 0.32; tPitch = -0.06; tFov = 102; }
+$('#resetBtn').onclick = resetView;
+$('#helpBtn').onclick = () => $('#helpBg').classList.add('on');
+$('#helpClose').onclick = () => $('#helpBg').classList.remove('on');
+$('#helpBg').onclick = (e) => { if (e.target === $('#helpBg')) $('#helpBg').classList.remove('on'); };
+
+$('#copyBtn').onclick = async () => {
+  try { await navigator.clipboard.writeText('npx skills add rsael/world360'); } catch {}
+  const b = $('#copyBtn'); b.textContent = 'Copied'; b.classList.add('copied');
+  setTimeout(() => { b.textContent = 'Copy'; b.classList.remove('copied'); }, 1500);
+};
+
+function syncTags() {
+  const show = mode === 'split';
+  tagL.style.display = tagR.style.display = show ? 'block' : 'none';
+  if (!show) return;
+  tagL.textContent = LAYERS[leftIdx].label;
+  tagR.textContent = LAYERS[rightIdx].label;
+  tagL.style.left = Math.max(16, splitX * innerWidth - 78) + 'px';
+  tagR.style.left = Math.min(innerWidth - 80, splitX * innerWidth + 18) + 'px';
+}
 
 function syncUI() {
   document.querySelectorAll('#modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
   singlePills.style.display = mode === 'single' ? 'flex' : 'none';
-  splitPickers.style.display = mode === 'split' ? 'flex' : 'none';
+  splitPickers.style.display = mode === 'split' ? 'grid' : 'none';
   divider.style.display = mode === 'split' ? 'block' : 'none';
   bands.style.display = mode === 'bands' ? 'block' : 'none';
   singlePills.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i === activeIdx));
   divider.style.left = (splitX * 100) + '%';
+  syncTags();
   bands.innerHTML = '';
   if (mode === 'bands') {
     const n = LAYERS.length;
     for (let i = 0; i < n; i++) {
-      if (i > 0) {
-        const ln = document.createElement('div');
-        ln.className = 'band-line'; ln.style.left = (i / n * 100) + '%';
-        bands.appendChild(ln);
-      }
-      const tg = document.createElement('div');
-      tg.className = 'band-tag'; tg.style.left = ((i + 0.5) / n * 100) + '%';
-      tg.textContent = LAYERS[i].label;
-      bands.appendChild(tg);
+      if (i > 0) { const ln = document.createElement('div'); ln.className = 'band-line'; ln.style.left = (i / n * 100) + '%'; bands.appendChild(ln); }
+      const tg = document.createElement('div'); tg.className = 'band-tag'; tg.style.left = ((i + 0.5) / n * 100) + '%'; tg.textContent = LAYERS[i].label; bands.appendChild(tg);
     }
   }
 }
@@ -130,53 +446,132 @@ divider.addEventListener('pointerdown', (e) => { dragDiv = true; e.stopPropagati
 renderer.domElement.addEventListener('pointerdown', (e) => { drag = true; px = e.clientX; py = e.clientY; });
 addEventListener('pointerup', () => { drag = false; dragDiv = false; });
 addEventListener('pointermove', (e) => {
+  mx = (e.clientX / innerWidth) * 2 - 1;
+  my = (e.clientY / innerHeight) * 2 - 1;
   if (dragDiv) {
-    splitX = Math.max(0.05, Math.min(0.95, e.clientX / innerWidth));
+    splitX = Math.max(0.06, Math.min(0.94, e.clientX / innerWidth));
     divider.style.left = (splitX * 100) + '%';
+    syncTags();
     return;
   }
   if (!drag) return;
-  yaw -= (e.clientX - px) * 0.0032;
-  pitch = Math.max(-1.45, Math.min(1.45, pitch - (e.clientY - py) * 0.0032));
+  tYaw -= (e.clientX - px) * 0.0034;
+  tPitch = Math.max(-1.35, Math.min(1.35, tPitch - (e.clientY - py) * 0.0034));
   px = e.clientX; py = e.clientY;
 });
 addEventListener('wheel', (e) => {
-  camera.fov = Math.max(30, Math.min(105, camera.fov + e.deltaY * 0.03));
-  camera.updateProjectionMatrix();
+  tFov = Math.max(32, Math.min(102, tFov + e.deltaY * 0.032));
 }, { passive: true });
+
+addEventListener('keydown', (e) => {
+  if (e.key === '?' || (e.shiftKey && e.key === '/')) {
+    if (e.key === '/' || (e.shiftKey && e.code === 'Slash')) { document.body.classList.toggle('ui-hide'); return; }
+  }
+  const k = e.key.toLowerCase();
+  if (k === 'r') { resetView(); return; }
+  if (k === 'escape') { $('#helpBg').classList.remove('on'); return; }
+  keys.add(k);
+});
+addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
+
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.max(1, Math.min(window.devicePixelRatio || 1, 2)));
   renderer.setSize(innerWidth, innerHeight);
+  syncTags();
 });
 
-(function loop() {
-  requestAnimationFrame(loop);
+// WebXR 6DoF VR support (Quest 3, Vision Pro, PCVR headsets)
+const vrBtn = $('#vrBtn');
+let xrSession = null;
+if (navigator.xr) {
+  navigator.xr.isSessionSupported('immersive-vr').then((ok) => {
+    if (ok) vrBtn.style.display = 'inline-block';
+  }).catch(() => {});
+}
+vrBtn.onclick = async () => {
+  if (xrSession) { await xrSession.end(); return; }
+  try {
+    const sess = await navigator.xr.requestSession('immersive-vr', {
+      optionalFeatures: ['local', 'local-floor', 'hand-tracking'],
+    });
+    xrSession = sess;
+    vrBtn.classList.add('on'); vrBtn.textContent = 'Exit VR';
+    // Trigger / pinch inside VR cycles Day -> Evening -> Fill -> Depth -> Normals -> Glow
+    sess.addEventListener('select', () => {
+      activeIdx = (activeIdx + 1) % LAYERS.length;
+      syncUI();
+    });
+    sess.addEventListener('end', () => {
+      xrSession = null;
+      vrBtn.classList.remove('on'); vrBtn.textContent = 'VR';
+      renderer.setSize(innerWidth, innerHeight);
+    });
+    // Orient world so front panoramic window faces forward (+Z -> -Z in WebXR)
+    for (const s of scenes) { s.backMesh.rotation.y = Math.PI; s.frontMesh.rotation.y = Math.PI; }
+    await renderer.xr.setSession(sess);
+  } catch (e) { console.warn('WebXR unavailable:', e); }
+};
+
+let prev = performance.now();
+renderer.setAnimationLoop((now) => {
+  const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+  if (renderer.xr.isPresenting) {
+    renderer.setScissorTest(false);
+    const idx = mode === 'single' ? activeIdx : leftIdx;
+    renderer.render(scenes[idx].sc, camera);
+    return;
+  }
+  for (const s of scenes) { if (s.backMesh.rotation.y) { s.backMesh.rotation.y = 0; s.frontMesh.rotation.y = 0; } }
+
+  const spd = 1.15 * dt;
+  if (keys.has('a') || keys.has('arrowleft') || keys.has('q')) tYaw += spd;
+  if (keys.has('d') || keys.has('arrowright') || keys.has('e')) tYaw -= spd;
+  if (keys.has('w') || keys.has('arrowup')) tPitch = Math.min(1.35, tPitch + spd * 0.7);
+  if (keys.has('s') || keys.has('arrowdown')) tPitch = Math.max(-1.35, tPitch - spd * 0.7);
+  if (keys.has('+') || keys.has('=')) tFov = Math.max(32, tFov - 40 * dt);
+  if (keys.has('-')) tFov = Math.min(102, tFov + 40 * dt);
+
+  const ease = 1 - Math.exp(-dt * 12);
+  yaw += (tYaw - yaw) * ease;
+  pitch += (tPitch - pitch) * ease;
+  if (Math.abs(tFov - fov) > 0.01) { fov += (tFov - fov) * ease; camera.fov = fov; camera.updateProjectionMatrix(); }
+
+  // Subtle 6DoF translational parallax on mouse movement (gently eases at telephoto zoom)
+  const zoomScale = Math.max(0.15, (fov - 24) / 78);
+  const targetLX = useDepth ? mx * 0.16 * zoomScale : 0;
+  const targetLY = useDepth ? -my * 0.09 * zoomScale : 0;
+  leanX += (targetLX - leanX) * (1 - Math.exp(-dt * 5));
+  leanY += (targetLY - leanY) * (1 - Math.exp(-dt * 5));
+
+  // Move camera along its horizontal right & vertical up axes to reveal genuine 6DoF parallax!
+  const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  camera.position.set(rx * leanX, leanY, rz * leanX);
   camera.rotation.order = 'YXZ';
   camera.rotation.y = yaw;
   camera.rotation.x = pitch;
+
   const W = innerWidth, H = innerHeight;
+  renderer.setScissorTest(true);
+  renderer.setViewport(0, 0, W, H);
   if (mode === 'single') {
-    renderer.setViewport(0, 0, W, H);
     renderer.setScissor(0, 0, W, H);
-    renderer.render(scenes[activeIdx], camera);
+    renderer.render(scenes[activeIdx].sc, camera);
   } else if (mode === 'split') {
     const sx = Math.round(W * splitX);
-    renderer.setViewport(0, 0, W, H);
     renderer.setScissor(0, 0, sx, H);
-    renderer.render(scenes[leftIdx], camera);
+    renderer.render(scenes[leftIdx].sc, camera);
     renderer.setScissor(sx, 0, W - sx, H);
-    renderer.render(scenes[rightIdx], camera);
+    renderer.render(scenes[rightIdx].sc, camera);
   } else {
     const n = scenes.length;
-    renderer.setViewport(0, 0, W, H);
     for (let i = 0; i < n; i++) {
-      const x0 = Math.round(i * W / n), x1 = Math.round((i + 1) * W / n);
+      const x0 = Math.round((i * W) / n), x1 = Math.round(((i + 1) * W) / n);
       renderer.setScissor(x0, 0, x1 - x0, H);
-      renderer.render(scenes[i], camera);
+      renderer.render(scenes[i].sc, camera);
     }
   }
-})();
+});
 </script>
-</body>
-</html>
+</body></html>
