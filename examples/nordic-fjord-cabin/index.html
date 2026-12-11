@@ -146,7 +146,9 @@ renderer.setPixelRatio(Math.max(1, Math.min(window.devicePixelRatio || 1, 2)));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.xr.enabled = true;
-renderer.xr.setReferenceSpaceType('local');
+renderer.xr.setReferenceSpaceType('local-floor');
+if (renderer.xr.setFramebufferScaleFactor) renderer.xr.setFramebufferScaleFactor(1.4);
+if (renderer.xr.setFoveation) renderer.xr.setFoveation(0);
 document.body.appendChild(renderer.domElement);
 
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, 0.08, 120);
@@ -199,17 +201,28 @@ function makeReliefGeometry(img, minR = 1.5, maxR = 45) {
 
 const VS = `
 varying vec3 vDir;
+varying vec3 vWorldPos;
 void main() {
   vDir = position;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 const FS = `
 uniform sampler2D tMap;
 uniform sampler2D tFill;
+uniform sampler2D tGlow;
+uniform sampler2D tNorm;
 uniform float uHasFill;
+uniform float uHasGlow;
+uniform float uHasNorm;
 uniform float uPureBack;
+uniform float uLive; // 1 = Day live fire/water/sheen, 2 = Evening live fire/aurora/water/sheen, 0 = diagnostic map
+uniform float uTime;
+uniform float uDim;
 uniform float uMode; // 0 = exterior back layer, 1 = interior front shell with analytic cutout, 2 = single sphere / full outdoor plate
 varying vec3 vDir;
+varying vec3 vWorldPos;
 
 // Sub-pixel analytic SDF of the panoramic window glass opening (radians, >0 inside glass, <0 inside cabin wood frame)
 float winSDF(float u, float el) {
@@ -224,6 +237,9 @@ float winSDF(float u, float el) {
   return min(min(dL, dR), min(dT, dB));
 }
 
+float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
+
 void main() {
   vec3 d = normalize(vDir);
   float u = fract(atan(d.x, -d.z) / 6.28318530718);
@@ -232,26 +248,67 @@ void main() {
   float s = winSDF(u, el);
 
   if (uMode > 1.5) {
-    gl_FragColor = vec4(texture2D(tMap, uv).rgb, 1.0);
+    vec3 c = texture2D(tMap, uv).rgb;
+    gl_FragColor = vec4(c * uDim, 1.0);
   } else if (uMode > 0.5) {
     // Front interior cabin shell: razor-sharp fwidth()-antialiased analytic window cutout (ZERO sawtooth triangles!)
     float aa = max(fwidth(s), 0.00035);
     float alpha = 1.0 - smoothstep(-aa, aa, s);
     if (alpha < 0.008) discard;
-    gl_FragColor = vec4(texture2D(tMap, uv).rgb, alpha);
+    vec3 c = texture2D(tMap, uv).rgb;
+    // Live view-dependent 3D normal-map specular & Fresnel sheen (moves naturally as your head moves in VR!)
+    if (uLive > 0.5 && uHasNorm > 0.5) {
+      vec3 nt = normalize(texture2D(tNorm, uv).rgb * 2.0 - 1.0);
+      float az = u * 6.28318530718;
+      vec3 T = vec3(cos(az), 0.0, sin(az));
+      vec3 B = vec3(-sin(az) * sin(el), cos(el), cos(az) * sin(el));
+      vec3 Nw = normalize(mat3(modelMatrix) * (nt.x * T + nt.y * B - nt.z * d));
+      vec3 V = normalize(cameraPosition - vWorldPos);
+      // Key light direction (transformed with rig): bright sky window in Day, warm woodstove in Evening
+      vec3 Lloc = uLive > 1.5 ? normalize(vec3(-0.78, -0.18, 0.58)) : normalize(vec3(-0.15, 0.42, 0.89));
+      vec3 L = normalize(mat3(modelMatrix) * Lloc);
+      vec3 H = normalize(V + L);
+      float spec = pow(max(dot(Nw, H), 0.0), 28.0);
+      float fres = pow(1.0 - max(dot(Nw, V), 0.0), 3.5);
+      vec3 lightCol = uLive > 1.5 ? vec3(1.0, 0.58, 0.24) : vec3(0.86, 0.93, 1.0);
+      float lum = dot(c, vec3(0.299, 0.587, 0.114));
+      c += lightCol * (spec * 0.095 + fres * 0.032) * (0.35 + 0.65 * lum);
+    }
+    // Living organic woodstove firelight flicker & warm hearth breathing (breaks static "photo" feel in VR!)
+    if (uLive > 0.5 && uHasGlow > 0.5) {
+      vec3 g = texture2D(tGlow, uv).rgb;
+      float warm = max(0.0, g.r - g.b * 1.15);
+      float flk = 0.55 * sin(uTime * 6.3 + u * 18.0) + 0.30 * sin(uTime * 11.7 - el * 14.0) + 0.15 * sin(uTime * 19.1);
+      float amp = uLive > 1.5 ? 0.14 : 0.07;
+      c += g * (flk * amp) * smoothstep(0.05, 0.35, warm);
+    }
+    gl_FragColor = vec4(c * uDim, alpha);
   } else {
     // Back exterior 3D world: pure unobstructed 8K outdoor plate eliminates glass-haze cutoff behind frame edges!
+    vec2 suv = uv;
+    // Subtle living fjord water ripple & drifting aurora/sky shimmer
+    float water = step(0.42, u) * step(u, 0.60) * smoothstep(-0.02, -0.07, el) * smoothstep(-0.42, -0.28, el);
+    if (uLive > 0.5 && water > 0.01) {
+      float w1 = n2(vec2(u * 140.0 + uTime * 0.45, el * 95.0 - uTime * 0.25)) - 0.5;
+      suv += vec2(w1 * 0.00055, w1 * 0.00035) * water;
+    }
     vec3 c;
     if (uHasFill > 0.5 && uPureBack > 0.5) {
-      c = texture2D(tFill, uv).rgb;
+      c = texture2D(tFill, suv).rgb;
     } else {
-      c = texture2D(tMap, uv).rgb;
+      c = texture2D(tMap, suv).rgb;
       if (uHasFill > 0.5) {
         float inside = smoothstep(0.001, 0.012, s);
-        c = mix(texture2D(tFill, uv).rgb, c, inside);
+        c = mix(texture2D(tFill, suv).rgb, c, inside);
       }
     }
-    gl_FragColor = vec4(c, 1.0);
+    // Gentle living Aurora Borealis curtain shimmer in Evening
+    if (uLive > 1.5 && el > 0.02) {
+      float aur = max(0.0, c.g - max(c.r, c.b * 0.85));
+      float wave = 0.6 * sin(uTime * 0.85 + u * 28.0 - el * 8.0) + 0.4 * sin(uTime * 1.45 - u * 44.0 + el * 12.0);
+      c += vec3(0.10, 0.36, 0.24) * aur * wave * 0.34;
+    }
+    gl_FragColor = vec4(c * uDim, 1.0);
   }
   #include <colorspace_fragment>
 }`;
@@ -284,6 +341,9 @@ function applyDepthMode() {
 
 const scenes = LAYERS.map((L) => {
   const sc = new THREE.Scene();
+  const rig = new THREE.Group();
+  sc.add(rig);
+  const liveVal = L.id === 'day' ? 1 : L.id === 'evening' ? 2 : 0;
   const makeMat = (modeVal, transparent) => new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     depthTest: true,
@@ -292,8 +352,15 @@ const scenes = LAYERS.map((L) => {
     uniforms: {
       tMap: { value: null },
       tFill: { value: null },
+      tGlow: { value: null },
+      tNorm: { value: null },
       uHasFill: { value: 0 },
+      uHasGlow: { value: 0 },
+      uHasNorm: { value: 0 },
       uPureBack: { value: L.pureBack ? 1 : 0 },
+      uLive: { value: liveVal },
+      uTime: { value: 0 },
+      uDim: { value: 1 },
       uMode: { value: modeVal },
     },
     vertexShader: VS,
@@ -305,7 +372,7 @@ const scenes = LAYERS.map((L) => {
   backMesh.frustumCulled = false; backMesh.renderOrder = 0;
   const frontMesh = new THREE.Mesh(flatGeo, frontMat);
   frontMesh.frustumCulled = false; frontMesh.renderOrder = 1; frontMesh.visible = false;
-  sc.add(backMesh); sc.add(frontMesh);
+  rig.add(backMesh); rig.add(frontMesh);
 
   const setMap = (t) => { backMat.uniforms.tMap.value = frontMat.uniforms.tMap.value = t; };
   loader.load(L.small, (t) => {
@@ -321,8 +388,10 @@ const scenes = LAYERS.map((L) => {
       const t = new THREE.Texture(img);
       t.colorSpace = THREE.SRGBColorSpace;
       t.wrapS = THREE.RepeatWrapping;
-      t.generateMipmaps = false;
-      t.minFilter = THREE.LinearFilter;
+      // Trilinear mipmaps + anisotropy keep 8K wood grain & distant cliffs shimmer-free inside Quest 3 VR!
+      t.generateMipmaps = true;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.anisotropy = maxAniso;
       t.needsUpdate = true;
       onReady(t);
     };
@@ -342,16 +411,30 @@ const scenes = LAYERS.map((L) => {
     loader.load(L.fill, (t) => {
       t.colorSpace = THREE.SRGBColorSpace;
       t.wrapS = THREE.RepeatWrapping;
+      t.anisotropy = maxAniso;
       if (!backMat.uniforms.tFill.value) { backMat.uniforms.tFill.value = t; backMat.uniforms.uHasFill.value = 1; }
     });
     if (L.fillHi && maxTex >= 8192) {
       loadHi(L.fillHi, (t) => { backMat.uniforms.tFill.value = t; backMat.uniforms.uHasFill.value = 1; });
     }
   }
-  return { sc, backMesh, frontMesh, backMat, frontMat, noCabin: !!L.noCabin };
+  return { sc, rig, backMesh, frontMesh, backMat, frontMat, noCabin: !!L.noCabin };
 });
 
-// Load cliff-free dual-layer 16-bit RG depth maps (exterior 3D fjord/trees + interior cabin shell)
+// Share glow + linear tangent-space normal maps with Day & Evening front shells for live VR firelight & shifting wood sheen!
+loader.load('media/glow.webp', (t) => {
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  for (const s of scenes) { s.frontMat.uniforms.tGlow.value = t; s.frontMat.uniforms.uHasGlow.value = 1; }
+});
+loader.load('media/normal-2k.webp', (t) => {
+  t.colorSpace = THREE.NoColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.anisotropy = maxAniso;
+  for (const s of scenes) { s.frontMat.uniforms.tNorm.value = t; s.frontMat.uniforms.uHasNorm.value = 1; }
+});
+
+// Load cliff-free dual-layer 16-bit RG depth maps (exterior 3D fjord/trees + metric floor-calibrated interior cabin)
 function loadDepth(src, minR, maxR, cb) {
   const img = new Image();
   img.crossOrigin = 'anonymous';
@@ -359,7 +442,7 @@ function loadDepth(src, minR, maxR, cb) {
   img.src = src;
 }
 loadDepth('media/depth-ext.png', 5.4, 45, (g) => { extGeo = g; });
-loadDepth('media/depth-int.png', 1.4, 4.8, (g) => { intGeo = g; });
+loadDepth('media/depth-int.png', 0.95, 6.0, (g) => { intGeo = g; });
 
 // State & UI wiring
 let mode = 'split', activeIdx = 0, leftIdx = 0, rightIdx = 1, splitX = 0.5;
@@ -485,6 +568,9 @@ addEventListener('resize', () => {
 // WebXR 6DoF VR support (Quest 3, Vision Pro, PCVR headsets)
 const vrBtn = $('#vrBtn');
 let xrSession = null;
+const xrEye0 = new THREE.Vector3(0, 1.58, 0), xrHead = new THREE.Vector3(), xrPos = new THREE.Vector3();
+let xrHasEye0 = false, xrAway = 0, xrDip = 0, xrDipped = false, xrLayer = 0;
+
 if (navigator.xr) {
   navigator.xr.isSessionSupported('immersive-vr').then((ok) => {
     if (ok) vrBtn.style.display = 'inline-block';
@@ -494,22 +580,26 @@ vrBtn.onclick = async () => {
   if (xrSession) { await xrSession.end(); return; }
   try {
     const sess = await navigator.xr.requestSession('immersive-vr', {
-      optionalFeatures: ['local', 'local-floor', 'hand-tracking'],
+      requiredFeatures: ['local-floor'],
+      optionalFeatures: ['hand-tracking'],
     });
     xrSession = sess;
+    xrHasEye0 = false; xrAway = 0; xrDip = 0; xrDipped = false;
+    xrLayer = mode === 'single' ? activeIdx : leftIdx;
     vrBtn.classList.add('on'); vrBtn.textContent = 'Exit VR';
-    // Trigger / pinch inside VR cycles Day -> Evening -> Fill -> Depth -> Normals -> Glow
+    // Pinch / trigger toggles Day <-> Evening; squeeze / grip cycles all 6 maps (including cabin-erased Fill!)
     sess.addEventListener('select', () => {
-      activeIdx = (activeIdx + 1) % LAYERS.length;
-      syncUI();
+      xrLayer = xrLayer === 0 ? 1 : 0;
+    });
+    sess.addEventListener('squeeze', () => {
+      xrLayer = (xrLayer + 1) % LAYERS.length;
     });
     sess.addEventListener('end', () => {
       xrSession = null;
       vrBtn.classList.remove('on'); vrBtn.textContent = 'VR';
+      for (const s of scenes) { s.rig.position.set(0, 0, 0); s.rig.rotation.set(0, 0, 0); s.rig.scale.setScalar(1); s.backMat.uniforms.uDim.value = s.frontMat.uniforms.uDim.value = 1; }
       renderer.setSize(innerWidth, innerHeight);
     });
-    // Orient world so front panoramic window faces forward (+Z -> -Z in WebXR)
-    for (const s of scenes) { s.backMesh.rotation.y = Math.PI; s.frontMesh.rotation.y = Math.PI; }
     await renderer.xr.setSession(sess);
   } catch (e) { console.warn('WebXR unavailable:', e); }
 };
@@ -517,13 +607,38 @@ vrBtn.onclick = async () => {
 let prev = performance.now();
 renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+  const tSec = now * 0.001;
+  for (const s of scenes) { s.backMat.uniforms.uTime.value = s.frontMat.uniforms.uTime.value = tSec; }
+
   if (renderer.xr.isPresenting) {
     renderer.setScissorTest(false);
-    const idx = mode === 'single' ? activeIdx : leftIdx;
-    renderer.render(scenes[idx].sc, camera);
+    const xrCam = renderer.xr.getCamera();
+    xrHead.setFromMatrixPosition(xrCam.matrixWorld);
+    if (!xrHasEye0 && xrHead.lengthSq() > 0.001) {
+      xrEye0.copy(xrHead);
+      if (xrEye0.y < 0.4) xrEye0.y = 1.58;
+      xrHasEye0 = true;
+    }
+    // Auto-recenter gently if user steps > 45 cm from anchor
+    xrAway = xrHead.distanceTo(xrEye0) > 0.45 ? xrAway + dt : 0;
+    if (xrAway > 1.2 && !xrDip) xrDip = 1e-3;
+    if (xrDip) {
+      xrDip += dt / 0.6;
+      if (xrDip >= 0.5 && !xrDipped) { xrEye0.copy(xrHead); xrDipped = true; }
+      if (xrDip >= 1) { xrDip = 0; xrDipped = false; xrAway = 0; }
+    }
+    const dim = xrDip ? 1 - 0.85 * Math.sin(Math.PI * Math.min(1, xrDip)) : 1;
+    // Exact floor grounding (eye0.y / 1.58m) + 0.50x lean damping keeping 100% 1:1 binocular stereo IPD!
+    xrPos.lerpVectors(xrEye0, xrHead, 0.50);
+    const scEye = Math.max(0.65, Math.min(1.3, xrEye0.y / 1.58));
+    const cur = scenes[xrLayer];
+    cur.rig.position.copy(xrPos);
+    cur.rig.rotation.set(0, Math.PI, 0);
+    cur.rig.scale.setScalar(scEye);
+    cur.backMat.uniforms.uDim.value = cur.frontMat.uniforms.uDim.value = dim;
+    renderer.render(cur.sc, camera);
     return;
   }
-  for (const s of scenes) { if (s.backMesh.rotation.y) { s.backMesh.rotation.y = 0; s.frontMesh.rotation.y = 0; } }
 
   const spd = 1.15 * dt;
   if (keys.has('a') || keys.has('arrowleft') || keys.has('q')) tYaw += spd;
