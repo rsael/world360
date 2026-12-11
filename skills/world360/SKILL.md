@@ -122,9 +122,11 @@ Generates full **`8192×4096`** pixel-locked maps directly from `work/day-8k.png
    python3 <SKILL_DIR>/scripts/planarize_depth.py \
      --in out/depth.png --normal out/normal-8k.webp --out out/depth.png
    ```
-   **VR Shader Rules (critical for WebXR headsets):**
+   **VR Shader & Quality Rules (critical for consistent 8K WebXR headsets):**
    - **Never enable mipmaps (`generateMipmaps = false; minFilter = THREE.LinearFilter`)** on equirectangular textures sampled via `fract(atan(...) / 2π)` in the fragment shader — otherwise `dFdx(u) = ±1` along the `u = 0/1` meridian selects the 1×1 mip level and creates a sharp vertical seam in VR.
-   - For windowed 2-layer 6DoF scenes, render the back exterior layer **100% from `fill-8k.webp`** (avoiding glass-reflection seams), cut out the front interior shell analytically with `fwidth()` antialiasing, **inpaint the window hole smoothly at frame depth** in `depth-int.png` (never let it drop to far depth), and keep **`depthWrite: true` on the front shell** so closer furniture properly Z-occludes rear walls in stereo VR.
+   - **Always ship and load `fill-8k.webp` (`8192×4096`) progressively after `fill.webp` (`2048×1024`)** on the back layer of any 2-layer 6DoF cutout (windowed loft, cabin, terrace) — serving only a 2K fill behind an 8K foreground drops the entire outdoor view to 1/16th pixel density. For multi-time-of-day windowed scenes, composite the exact native-8K TOD exterior inside the visible glass into `fill-8k.webp` so every time of day stays 100% native 8K.
+   - **Keep window cutout masks razor-sharp at 90° corners:** never apply morphological erosion or Gaussian blur to rectangular window/mullion SDF masks (it rounds corners into circles). Use analytic SDFs or unblurred high-res Euclidean SDFs (`fwidth()`-antialiased), **inpaint the window hole smoothly from the 3D window-wall plane** in `depth.png`, and keep **`depthWrite: true` on standalone front shells**.
+   - **Fade ONLY radial cliff triangles on open outdoor depth meshes:** compute `float rad = abs(dot(normalize(cross(dFdx(vDir), dFdy(vDir))), d));` gated by vertex stretch (`smoothstep(0.10, 0.35, vStretch) * (1.0 - smoothstep(0.04, 0.16, rad))`) so intact foreground walls/balustrades and intact backgrounds (sea, beach, foliage) stay 100% solid 8K while only stretched rubber-sheet cliff faces reveal `fill-8k.webp`.
 
 #### Option B — Free Local Offline Pipeline (ONNX Depth Anything V2 + Pull-Push Fill)
 
