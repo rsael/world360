@@ -27,8 +27,8 @@ Built for **VR headsets** (Quest 3, Vision Pro, PCVR), **WebXR / Three.js**, **B
 
 ## Try the Included Example & Split Viewer
 
-- **Online (full 8K + 6DoF):** [https://sael.net/world360](https://sael.net/world360)
-- **Locally from this repo:** [`examples/nordic-fjord-cabin/`](examples/nordic-fjord-cabin/) includes the complete sample pack (`Day`, `Evening`, `Depth`, `Normals`, `Glow`, `Fill`) plus a zero-build Three.js interactive 360° split-map viewer:
+- **Online (full 8K + 6DoF + WebXR VR):** [https://sael.net/world360](https://sael.net/world360)
+- **Locally from this repo:** [`examples/nordic-fjord-cabin/`](examples/nordic-fjord-cabin/) includes the complete **native-8K** sample pack (`Day`, `Evening Aurora`, `Depth`, `Normals`, `Glow`, `Fill`, plus planarized 16-bit RG dual-layer depth maps) and a zero-build Three.js **8K 6DoF + WebXR VR** split-map viewer:
 
 ```bash
 git clone https://github.com/rsael/world360.git
@@ -36,7 +36,7 @@ cd world360
 npx serve .
 ```
 
-Then open `http://localhost:3000/examples/nordic-fjord-cabin/` to orbit 360° and drag the **Split** curtain or toggle **All Maps** across every layer live.
+Then open `http://localhost:3000/examples/nordic-fjord-cabin/` to orbit 360°, feel 6DoF 3D depth parallax, drag the **Split** curtain or toggle **All Maps** across every layer — or open it on a Quest 3 / Vision Pro and press **VR** for native 6DoF stereo WebXR.
 
 ## Install the Skill
 
