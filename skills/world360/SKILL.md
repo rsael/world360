@@ -87,9 +87,37 @@ python3 <SKILL_DIR>/scripts/sharpen_tod.py \
   --life out/life.png --strength 0.85
 ```
 
-### Step 4 — Semantic Mask, 3D Stereo Depth, Surface Normals & Parallax Fill
+### Step 4 — 3D Stereo Depth, Surface Normals & Occlusion Fill
 
-For 3D VR stereo relief, normal-mapped relighting, or 3D engine displacement:
+Choose **Option A (Native-8K Generative Maps — highest fidelity)** when using a native-8K image-edit model (e.g. Nano Banana 3 / Gemini 3 Pro Image), or **Option B (Free Local Offline ONNX)** when you want zero extra API calls:
+
+#### Option A — Native-8K Pixel-Locked Depth, Normals & Generative Fill (Recommended)
+
+Generates full **`8192×4096`** pixel-locked maps directly from `work/day-8k.png` — preserving sub-pixel foliage, architectural bevels, and true unobstructed 360° outdoor continuation behind window frames/walls (followed by `seam_level.py` on each output):
+
+1. **Native-8K Metric Inverse-Depth (`depth-8k.webp`):**
+   ```bash
+   node <SKILL_DIR>/scripts/generate.mjs --ref work/day-8k.png --size 8K --out work/depth-raw.png \
+     --prompt "Generate an exact, pixel-aligned, ultra-sharp native 8K 360-degree equirectangular metric inverse-depth map (pure grayscale, zero color, zero lighting/shading texture) of this exact photograph. Strict physical inverse-distance convention (1/distance): PURE WHITE (#FFFFFF) = closest foreground; LIGHT-TO-MEDIUM GRAY = mid-room architecture; DARK GRAY = layered distant outdoor landscape; PURE BLACK (#000000) = infinite sky. Razor-sharp 8K silhouettes aligned 1:1 with every edge in the input, exact 2:1 seamless 360-degree equirectangular wrap."
+   python3 <SKILL_DIR>/scripts/seam_level.py --in work/depth-raw.png --out-8k out/depth-8k.webp --out-2k out/depth-2k.webp
+   ```
+2. **Native-8K Tangent-Space Surface Normals (`normal-8k.webp`):**
+   ```bash
+   node <SKILL_DIR>/scripts/generate.mjs --ref work/day-8k.png --size 8K --out work/normal-raw.png \
+     --prompt "Generate an exact, pixel-aligned, ultra-sharp native 8K 360-degree equirectangular tangent-space surface normal map (OpenGL RGB encoding: R=X right red/pink vs left cyan, G=Y up green vs down magenta, B=Z camera-facing lavender #8080FF) of this exact photograph. Accurate 3D orientations across both interior architecture/props and outdoor terrain/foliage, with flat #8080FF strictly on open sky. Zero lighting or color albedo, exact 2:1 seamless 360-degree wrap."
+   python3 <SKILL_DIR>/scripts/seam_level.py --in work/normal-raw.png --out-8k out/normal-8k.webp --out-2k out/normal-2k.webp
+   ```
+3. **Native-8K Generative Occlusion Fill Plate (`fill-8k.webp`):**
+   For windowed interiors or foreground-occluded scenes, erase the foreground shell completely so leaning sideways in 6DoF reveals real 8K outdoor continuation instead of smeared pixels:
+   ```bash
+   node <SKILL_DIR>/scripts/generate.mjs --ref work/day-8k.png --size 8K --out work/fill-raw.png \
+     --prompt "Create an exact pixel-aligned 8K 360-degree equirectangular outdoor background continuation (occlusion fill plate) by completely erasing the entire foreground room/cabin interior and seamlessly extending the outdoor landscape outward in every direction. Keep every outdoor element currently visible through the window in the EXACT same pixel positions and lighting, naturally continuing sky, terrain, and foliage behind where the walls stood. Ultra-sharp native 8K photography, seamless 360-degree wrap."
+   python3 <SKILL_DIR>/scripts/seam_level.py --in work/fill-raw.png --out-8k out/fill-8k.webp --out-2k out/fill-2k.webp
+   ```
+
+*(Convert `out/depth-2k.webp` into 16-bit RG `depth.png` / dual-layer `depth-int.png` + `depth-ext.png` for WebXR/Three.js relief meshes, and pair with a 2-layer analytic window cutout for zero-sawtooth 6DoF edges.)*
+
+#### Option B — Free Local Offline Pipeline (ONNX Depth Anything V2 + Pull-Push Fill)
 
 1. **(Recommended for windowed interiors or sky masks)** Generate a fast 2K flat semantic mask:
    ```bash
@@ -99,13 +127,13 @@ For 3D VR stereo relief, normal-mapped relighting, or 3D engine displacement:
    ```
 2. **Generate calibrated 3D metric depth + 16-bit grayscale depth + 360° surface normals + sky mask:**
    ```bash
-   # Add --lock-exterior for windowed interiors; use --normal-space tangent (default) or world
+   # Add --lock-exterior for high-rise windows; omit or keep landscape depth for nearby trees/cliffs
    python3 <SKILL_DIR>/scripts/depth_360.py \
      --in work/day-8k.png \
      --out out/depth.png \
      --gray-out out/depth-gray.png \
      --normal-out out/normal.png --normal-space tangent \
-     --seg work/seg-raw.png --lock-exterior \
+     --seg work/seg-raw.png \
      --life-out out/life.png --eye 1.6 \
      --cache work/depth-raw.npy --diag work/diag-depth.png
    ```
