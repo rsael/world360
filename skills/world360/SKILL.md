@@ -69,7 +69,7 @@ for tod in morning dusk evening; do
     --ref work/day-8k.png \
     --size 8K \
     --out work/${tod}-raw.png \
-    --prompt "Relight this exact 360-degree equirectangular 8K photograph to <TIME_OR_MOOD>, keeping EVERY architectural element, prop, and landscape feature in the EXACT same pixel position. Only change lighting, sky, and realistic interior/emissive illumination. Maintain ultra-sharp 8K photographic clarity and seamless 360-degree wrap."
+    --prompt "Relight this exact 360-degree equirectangular 8K photograph to <TIME_OR_MOOD>, keeping EVERY architectural element, prop, and landscape feature in the EXACT same pixel position. Replace ALL daytime sunlight and shadows with physically accurate <TIME_OR_MOOD> light sources and new shadow directions. Maintain ultra-sharp native 8K photographic clarity and seamless 360-degree wrap."
 
   python3 <SKILL_DIR>/scripts/seam_level.py \
     --in work/${tod}-raw.png \
@@ -77,6 +77,8 @@ for tod in morning dusk evening; do
     --out-2k out/${tod}-2k.webp
 done
 ```
+
+> **Tip (True Night / Shadow Reversal):** If the Day master has a high-contrast direct sunbeam across a wall or floor, image-edit models will sometimes echo that diagonal shadow line in a Night pass. Neutralize (delight) the bright sunbeam patches and pre-grade the new night light direction (e.g. warm stove/lamp falloff + cool dark night ambient) on a temporary 4K guide image first, then run **one direct native-8K pass** from that guide — never chain 2–3 generative passes, which softens micro-detail.
 
 If a relit pass is softer than Day, transfer crisp 8K surface micro-detail safely (auto-protecting sky and newly glowing night lights):
 
@@ -114,8 +116,13 @@ Generates full **`8192×4096`** pixel-locked maps directly from `work/day-8k.png
      --prompt "Create an exact pixel-aligned 8K 360-degree equirectangular outdoor background continuation (occlusion fill plate) by completely erasing the entire foreground room/cabin interior and seamlessly extending the outdoor landscape outward in every direction. Keep every outdoor element currently visible through the window in the EXACT same pixel positions and lighting, naturally continuing sky, terrain, and foliage behind where the walls stood. Ultra-sharp native 8K photography, seamless 360-degree wrap."
    python3 <SKILL_DIR>/scripts/seam_level.py --in work/fill-raw.png --out-8k out/fill-8k.webp --out-2k out/fill-2k.webp
    ```
-
-*(Convert `out/depth-2k.webp` into 16-bit RG `depth.png` / dual-layer `depth-int.png` + `depth-ext.png` for WebXR/Three.js relief meshes, and pair with a 2-layer analytic window cutout for zero-sawtooth 6DoF edges.)*
+4. **Wobble-Free 6DoF Planar Regularization (`planarize_depth.py`) & Seamless Window Compositing:**
+   Raw depth maps carry `±2–6 cm` wood-grain/shading ripples on flat walls that bend straight vertical planks into waves during 6DoF head translation in browser or VR. Run the normal-guided **3D Plane Guided Filter** (`1/r = a · d`) on the 16-bit RG mesh depth to flatten architectural walls, floors, and window jambs to sub-millimeter planarity while preserving sharp 90° corners:
+   ```bash
+   python3 <SKILL_DIR>/scripts/planarize_depth.py \
+     --in out/depth.png --normal out/normal-8k.webp --out out/depth.png
+   ```
+   For windowed 2-layer 6DoF scenes, render the back exterior layer **100% from `fill-8k.webp`** (instead of blending `day-8k` into `fill-8k` at the glass edge) and cut out the front interior shell analytically with `fwidth()` antialiasing — this removes both sawtooth triangles AND any glass-reflection seam when peeking around the window frame.
 
 #### Option B — Free Local Offline Pipeline (ONNX Depth Anything V2 + Pull-Push Fill)
 

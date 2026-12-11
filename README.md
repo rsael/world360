@@ -7,7 +7,7 @@ Turn any prompt — or any existing 360° photo — into a production-ready **8K
 
 **[Try the live 8K 6DoF interactive demo → sael.net/world360](https://sael.net/world360)**
 
-![world360 example — Day 360°, Evening Aurora relight, calibrated 3D depth, and 360° surface normals](examples/nordic-fjord-cabin/showcase.jpg)
+![world360 example — 6-map 8K pack: Day 360°, Evening Aurora relight, native-8K 3D Depth, native-8K Surface Normals, Emissive Glow, and cabin-erased 8K Occlusion Fill](examples/nordic-fjord-cabin/showcase.jpg)
 
 Built for **VR headsets** (Quest 3, Vision Pro, PCVR), **WebXR / Three.js**, **Blender**, **Unity**, **Unreal Engine**, and **Godot**.
 
@@ -16,14 +16,14 @@ Built for **VR headsets** (Quest 3, Vision Pro, PCVR), **WebXR / Three.js**, **B
 | Output | Format | Ready for |
 | --- | --- | --- |
 | **8K & 2K 360° Panorama** | `8192×4096` & `2048×1024` seamless WebP/PNG (`0.0` wrap seam) | VR domes, WebXR, Three.js, Unity, Unreal, Godot |
-| **Pixel-Locked Relighting** | Matching 8K **Morning / Day / Dusk / Evening** (or weather/mood) | Smooth Time-of-Day transitions with zero geometry shift |
-| **3D Stereo Depth** | `depth.png` (16-bit RG inverse-depth) + `depth-gray.png` (16-bit grayscale) | Calibrated 28-view Depth Anything V2 for 6DoF mesh displacement with zero-warp window & facade plane locks |
-| **360° Surface Normals** | `normal.png` (tangent-space or world-space RGB) | Real-time relighting, shader bounce light, 3D displacement |
-| **Far-Only Parallax Fill** | `fill.webp` (isotropic multi-scale pull-push) | Watertight VR head-lean parallax without edge smear or holes |
-| **Emissive Glow & Sky Masks** | `glow.webp` (lit windows/fire/lamps) + `life.png` (sky above horizon) | Night bloom, Emission shaders, animated clouds |
+| **Pixel-Locked Relighting** | Matching 8K **Morning / Day / Dusk / Evening** (true shadow-reversal relights) | Smooth Time-of-Day transitions with zero geometry shift |
+| **3D Stereo Depth** | Native-8K `depth-8k.webp` + planarized 16-bit RG `depth.png` (or offline 28-view ONNX) | Wobble-free 6DoF mesh displacement in browser & VR (`planarize_depth.py`) |
+| **360° Surface Normals** | Native-8K `normal-8k.webp` (OpenGL tangent-space or world-space RGB) | Real-time relighting, shader bounce light, normal-guided planar depth |
+| **8K Occlusion Fill** | Native-8K cabin/foreground-erased `fill-8k.webp` (or offline pull-push `fill.webp`) | Seamless 6DoF head-lean parallax behind window frames & props |
+| **Emissive Glow & Sky Masks** | `glow-4k.webp` (lit windows/fire/aurora) + `life.png` (sky above horizon) | Night bloom, Emission shaders, animated clouds |
 | **6-Face Skybox Cubemap** | `skybox/{px,nx,py,ny,pz,nz}` (`2048×2048` / `4096×4096`) | Three.js `CubeTextureLoader`, Unity, Unreal, Godot |
 | **HDRI / IBL Lighting** | `env.hdr` (32-bit Radiance RGBE `.hdr`) | Physically plausible speculars & IBL in Blender, Three.js `RGBELoader`, Unity, Unreal |
-| **Interactive Split Viewer** | `viewer.html` (single-file zero-build) | Live 360° orbit with **Single**, draggable **Split Curtain**, and **All Maps** split bands |
+| **Interactive Split Viewer** | `viewer.html` (single-file zero-build Three.js) | Live 360° orbit with **Single**, draggable **Split Curtain**, and **All Maps** split bands |
 
 ## Try the Included Example & Split Viewer
 
@@ -96,6 +96,7 @@ skills/world360/
     seam_level.py              # 360° wrap seam leveling (0.0 diff), super-sampled 8K/2K export & diagnostics
     sharpen_tod.py             # Emissive-safe 8K micro-detail transfer for relights
     depth_360.py               # 28-view metric Depth Anything V2, 16-bit RG + grayscale depth, 360° normals, facade plane & window locks
+    planarize_depth.py         # Normal-guided 3D Plane Guided Filter (1/r = a·d) for wobble-free straight lines in browser & VR
     fill_360.py                # Isotropic far-only multi-scale pull-push background extender
     export_formats.py          # 6-face skybox cubemap, Radiance .hdr HDRI, emissive glow & interactive split-map viewer
 examples/
