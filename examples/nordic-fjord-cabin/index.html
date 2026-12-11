@@ -347,7 +347,7 @@ const scenes = LAYERS.map((L) => {
   const makeMat = (modeVal, transparent) => new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     depthTest: true,
-    depthWrite: !transparent,
+    depthWrite: true,
     transparent,
     uniforms: {
       tMap: { value: null },
@@ -374,27 +374,25 @@ const scenes = LAYERS.map((L) => {
   frontMesh.frustumCulled = false; frontMesh.renderOrder = 1; frontMesh.visible = false;
   rig.add(backMesh); rig.add(frontMesh);
 
+  // Equirectangular shader computes atan() wrap in fragment shader: mipmaps must be OFF so u=0/1 never picks mip 13 (zero seam!)
+  const prepEqui = (t, srgb = true) => {
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.wrapS = THREE.RepeatWrapping;
+    t.generateMipmaps = false;
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    return t;
+  };
   const setMap = (t) => { backMat.uniforms.tMap.value = frontMat.uniforms.tMap.value = t; };
   loader.load(L.small, (t) => {
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.wrapS = THREE.RepeatWrapping;
-    t.anisotropy = maxAniso;
+    prepEqui(t, true);
     if (!backMat.uniforms.tMap.value) setMap(t);
   });
   const loadHi = (url, onReady) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      const t = new THREE.Texture(img);
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.wrapS = THREE.RepeatWrapping;
-      // Trilinear mipmaps + anisotropy keep 8K wood grain & distant cliffs shimmer-free inside Quest 3 VR!
-      t.generateMipmaps = true;
-      t.minFilter = THREE.LinearMipmapLinearFilter;
-      t.anisotropy = maxAniso;
-      t.needsUpdate = true;
-      onReady(t);
-    };
+    img.onload = () => onReady(prepEqui(new THREE.Texture(img), true));
     img.src = url;
   };
   const needTex = L.hi && L.hi.includes('-8k') ? 8192 : 4096;
@@ -409,9 +407,7 @@ const scenes = LAYERS.map((L) => {
   }
   if (L.fill) {
     loader.load(L.fill, (t) => {
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.wrapS = THREE.RepeatWrapping;
-      t.anisotropy = maxAniso;
+      prepEqui(t, true);
       if (!backMat.uniforms.tFill.value) { backMat.uniforms.tFill.value = t; backMat.uniforms.uHasFill.value = 1; }
     });
     if (L.fillHi && maxTex >= 8192) {
@@ -421,16 +417,13 @@ const scenes = LAYERS.map((L) => {
   return { sc, rig, backMesh, frontMesh, backMat, frontMat, noCabin: !!L.noCabin };
 });
 
-// Share glow + linear tangent-space normal maps with Day & Evening front shells for live VR firelight & shifting wood sheen!
+// Share glow + linear tangent-space normal maps (mipmaps OFF -> zero atan wrap seam at u=0/1!)
 loader.load('media/glow.webp', (t) => {
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
   for (const s of scenes) { s.frontMat.uniforms.tGlow.value = t; s.frontMat.uniforms.uHasGlow.value = 1; }
 });
 loader.load('media/normal-2k.webp', (t) => {
-  t.colorSpace = THREE.NoColorSpace;
-  t.wrapS = THREE.RepeatWrapping;
-  t.anisotropy = maxAniso;
+  t.colorSpace = THREE.NoColorSpace; t.wrapS = THREE.RepeatWrapping; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter;
   for (const s of scenes) { s.frontMat.uniforms.tNorm.value = t; s.frontMat.uniforms.uHasNorm.value = 1; }
 });
 
