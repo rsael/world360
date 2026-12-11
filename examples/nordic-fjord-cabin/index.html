@@ -201,11 +201,12 @@ function makeReliefGeometry(img, minR = 1.5, maxR = 45) {
 
 const VS = `
 varying vec3 vDir;
-varying vec3 vWorldPos;
+varying vec3 vViewLoc;
 void main() {
   vDir = position;
   vec4 wp = modelMatrix * vec4(position, 1.0);
-  vWorldPos = wp.xyz;
+  vec3 dv = cameraPosition - wp.xyz;
+  vViewLoc = vec3(dot(modelMatrix[0].xyz, dv), dot(modelMatrix[1].xyz, dv), dot(modelMatrix[2].xyz, dv));
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
 const FS = `
@@ -222,7 +223,7 @@ uniform float uTime;
 uniform float uDim;
 uniform float uMode; // 0 = exterior back layer, 1 = interior front shell with analytic cutout, 2 = single sphere / full outdoor plate
 varying vec3 vDir;
-varying vec3 vWorldPos;
+varying vec3 vViewLoc;
 
 // Sub-pixel analytic SDF of the panoramic window glass opening (radians, >0 inside glass, <0 inside cabin wood frame)
 float winSDF(float u, float el) {
@@ -262,11 +263,10 @@ void main() {
       float az = u * 6.28318530718;
       vec3 T = vec3(cos(az), 0.0, sin(az));
       vec3 B = vec3(-sin(az) * sin(el), cos(el), cos(az) * sin(el));
-      vec3 Nw = normalize(mat3(modelMatrix) * (nt.x * T + nt.y * B - nt.z * d));
-      vec3 V = normalize(cameraPosition - vWorldPos);
-      // Key light direction (transformed with rig): bright sky window in Day, warm woodstove in Evening
-      vec3 Lloc = uLive > 1.5 ? normalize(vec3(-0.78, -0.18, 0.58)) : normalize(vec3(-0.15, 0.42, 0.89));
-      vec3 L = normalize(mat3(modelMatrix) * Lloc);
+      vec3 Nw = normalize(nt.x * T + nt.y * B - nt.z * d);
+      vec3 V = normalize(vViewLoc);
+      // Key light direction in local dome space: bright sky window in Day, warm woodstove in Evening
+      vec3 L = uLive > 1.5 ? normalize(vec3(-0.78, -0.18, 0.58)) : normalize(vec3(-0.15, 0.42, 0.89));
       vec3 H = normalize(V + L);
       float spec = pow(max(dot(Nw, H), 0.0), 28.0);
       float fres = pow(1.0 - max(dot(Nw, V), 0.0), 3.5);
